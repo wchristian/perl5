@@ -75,10 +75,7 @@ defined $cwd
 
 my $inc = join ",\n        ",
     map { "q\0$_\0" }
-    (map {File::Spec::Functions::rel2abs($_, $cwd)} (
-# faster build on the non-parallel Win32 build process
-        $^O eq 'MSWin32' ? ('lib', @toolchain ) : (@toolchain, 'lib')
-    ));
+    (map {File::Spec::Functions::rel2abs($_, $cwd)} @toolchain, 'lib');
 
 open my $fh, '>', $file
     or die "Can't open $file: $!";
