@@ -1230,6 +1230,47 @@ sub revision_commit ($revision) {
     return $commit;
 }
 
+sub documentation_pages ($manifest) {
+    my %pages;
+    while ($manifest =~ m{^pod/([a-zA-Z0-9_-]+)\.pod(?:\h+([^\r\n]*))?\r?$}mg) {
+        my ($page, $description) = ($1, $2);
+        next if $page eq 'perldelta' || $page =~ /\Aperl[0-9]+delta\z/;
+        $pages{$page} = $description // '';
+    }
+    return %pages;
+}
+
+sub new_documentation ($revision) {
+    my $baseline = revision_commit($revision // 'v' . previous_version(default_version(1)));
+    my %old = documentation_pages(git_output('show', "$baseline:MANIFEST"));
+    my %current = documentation_pages(slurp_or_die('MANIFEST'));
+
+    for my $page (sort keys %old) {
+        warn "Documentation removed from MANIFEST: pod/$page.pod\n"
+            unless exists $current{$page};
+    }
+
+    binmode STDOUT or die "Failed to set binary mode for stdout: $!\n";
+    for my $page (sort keys %current) {
+        next if exists $old{$page};
+        my $file = "pod/$page.pod";
+        my $pod = slurp_or_die($file) =~ s/\r\n/\n/gr;
+        my ($name) = $pod =~ /^=head1\h+NAME\h*\n(?:\h*\n)+(.+?)(?:\n\h*\n|\z)/ms;
+        my ($summary) = defined $name ? $name =~ /\A[^\n]+?\h+-\h+(\S.*)/s : ();
+        $summary //= $current{$page};
+        if ($summary !~ /\S/) {
+            warn "No description for '$file'; add its entry by hand.\n";
+            next;
+        }
+
+        my $author = git_output('log', '-1', '--follow', '--diff-filter=A', '--format=%an', 'HEAD', '--', $file);
+        chomp $author;
+        $author =~ s/([<>])/$1 eq '<' ? 'E<lt>' : 'E<gt>'/ge;
+        print "=head3 L<$page>\n\n$summary\n\n";
+        print "Written by $author.\n\n" if length $author;
+    }
+}
+
 sub revision_delta ($revision) {
     return '' unless defined $revision;
     my $commit = revision_commit($revision);
@@ -1460,6 +1501,7 @@ Usage: perl Porting/makedelta assemble [--stdout | --force] [--empty]
        perl Porting/makedelta import [--dry-run] [--baseline REV|FILE]
        perl Porting/makedelta convert [--dry-run [FILE]]
        perl Porting/makedelta port [BRANCH | REV | REV..REV] [--amend]
+       perl Porting/makedelta new-docs [REV]
 
 Assembles pod/perldelta.pod from the fragments under pod/perldelta/.
 Requires Perl 5.36 or later. With no command, show this usage.
@@ -1527,6 +1569,14 @@ them moved to fragments. This needs Git.
   --dry-run [FILE]
               Show new fragments and duplicates for pod/perldelta.pod or
               FILE, relative to the checkout root. Writes no files.
+
+The remaining actions are for the release manager. See
+Porting/release_managers_guide.pod.
+
+  new-docs [REV]
+              Print draft New Documentation entries for pages added to
+              MANIFEST since REV (default: the previous release tag).
+              Reports removed pages separately and writes no files.
 USAGE
 
 my $action = @ARGV && $ARGV[0] !~ /^-/ ? shift @ARGV : 'help';
@@ -1537,6 +1587,7 @@ my %options = (
     import             => [qw(dry-run baseline=s)],
     convert            => [qw(dry-run)],
     port               => [qw(amend)],
+    'new-docs'         => [],
     help               => [],
 );
 die "Unknown makedelta command '$action'.\n\n$usage" unless exists $options{$action};
@@ -1554,7 +1605,7 @@ die $usage if @ARGV || ($opt{stdout} && $opt{force});
 $argument //= 'templates' if $action eq 'list';
 die $usage if $action eq 'list' && $argument !~ /\A(?:fragments|sections|templates)\z/;
 die $usage if defined $argument
-    && $action !~ /\A(?:list|create|port)\z/
+    && $action !~ /\A(?:list|create|port|new-docs)\z/
     && !($action eq 'convert' && $opt{'dry-run'});
 
 # The template defines the categories contributors can use.
@@ -1606,6 +1657,11 @@ if ($action eq 'import') {
 if ($action eq 'convert') {
     exit import_delta($argument // $delta_file_spec, $base, \%types,
         !$opt{'dry-run'}, undef);
+}
+
+if ($action eq 'new-docs') {
+    new_documentation($argument);
+    exit;
 }
 
 my $paths = $opt{empty} ? {} : fragment_paths(\%types);

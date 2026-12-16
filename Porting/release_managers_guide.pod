@@ -930,6 +930,14 @@ For a MAINT release use something like this instead:
 Ideally, also fill in a summary of the major changes to each module for which
 an entry has been added by F<corelist-perldelta.pl>.
 
+To check for new documentation that still needs a note, run:
+
+ $ perl Porting/makedelta new-docs
+
+Review the suggested entries and add any that the draft does not cover.
+Pass a tag or commit if the default comparison with the previous release
+is unsuitable.
+
 You should add pod links for GitHub issue references thusly:
 
  $ perl -gpi -e 's{(?<!<)\b(?:GH|github)\s*#(\d+)}{L<GH #$1|https://github.com/Perl/perl5/issues/$1>}ig' pod/perldelta.pod
