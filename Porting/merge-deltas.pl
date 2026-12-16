@@ -149,11 +149,8 @@ my %SECTION_POSITION;
 
 sub copy_section ( $master, $title, $delta ) {
     my ( $master_pos, $delta_pos ) = find_pos_in( $master, $delta, $title );
-
-    # find the end of the section in the delta
     my $end_pos = (next_header_pos( $delta, 1, $delta_pos ) // @$delta) - 1;
 
-    # inject the whole section from the delta
     if (defined $master_pos) {
         splice @$master, $master_pos + 1, 0,
           $delta->@[ $delta_pos + 1 .. $end_pos ];
@@ -178,14 +175,11 @@ sub remove_identical ( $master, $title, $template ) {
       find_pos_in( $master, $template, $title );
     return unless defined $master_pos && defined $template_pos;
 
-    # find the end of the section in both
     my $master_end_pos =
       (next_header_pos( $master, 1, $master_pos ) // @$master) - 1;
     my $template_end_pos =
       (next_header_pos( $template, 1, $template_pos ) // @$template) - 1;
 
-    # drop the section from the master if it's identical
-    # to that in the template
     if ( pod_excerpt( $master, $master_pos, $master_end_pos ) eq
         pod_excerpt( $template, $template_pos, $template_end_pos ) )
     {
@@ -219,10 +213,10 @@ sub loop_head1 ( $master, $tree, $file, $cb ) {
     }
 }
 
-sub slurp ($file) {
-    open my $fh, '<:utf8', $file
-      or die "Can't open $file for reading: $!";
-    return do { local $/; <$fh> };
+sub slurp ($file_spec) {
+    open my $in_fh, '<:utf8', $file_spec
+      or die "Failed to open '$file_spec' for read: $!\n";
+    return do { local $/; <$in_fh> };
 }
 
 sub development_archives ($tag_devel) {
@@ -253,19 +247,19 @@ sub main (@argv) {
 
     # the current, unfinished, delta will be used
     # as the master to produce the final document
-    my $final_delta = 'pod/perldelta.pod';
-    my $master      = tree_for( slurp($final_delta) );
+    my $delta_file_spec = 'pod/perldelta.pod';
+    my $master          = tree_for( slurp($delta_file_spec) );
 
     # loop over all the development deltas
     my $tag_devel = $version =~ tr/.//dr;
-    for my $file_tree (
-        map [ $_->[0], tree_for( slurp( $_->[0] ) ) ],
+    for my $file_version (
         sort { $b->[1] <=> $a->[1] }
         map [ $_, m{pod/perl$tag_devel([0-9]+)delta\.pod}g ],
         development_archives($tag_devel)
       )
     {
-        my ( $file, $delta ) = @$file_tree;
+        my ($file) = @$file_version;
+        my $delta = tree_for( slurp($file) );
         loop_head1(
             $master, $delta, $file,
             sub ( $master, $title, $delta ) {
@@ -276,19 +270,21 @@ sub main (@argv) {
 
     # find all sections in the template identical to those
     # in the master and remove them (from the master)
-    my $template_file = 'Porting/perldelta_template.pod';
-    my $template      = tree_for( slurp($template_file) );
+    my $template_file_spec = 'Porting/perldelta_template.pod';
+    my $template           = tree_for( slurp($template_file_spec) );
     loop_head1(
-        $master, $template, $template_file,
+        $master, $template, $template_file_spec,
         sub ( $master, $title, $template ) {
             remove_identical( $master, $title, $template );
         }
     );
 
     # save the result
-    open my $fh, '>:utf8', $final_delta
-      or die "Can't open $final_delta for writing: $!";
-    print $fh as_pod($master);
+    open my $out_fh, '>:utf8', $delta_file_spec
+      or die "Failed to open '$delta_file_spec' for write: $!\n";
+    print {$out_fh} as_pod($master)
+      or die "Failed to write '$delta_file_spec': $!\n";
+    close $out_fh or die "Failed to close '$delta_file_spec': $!\n";
 
     return 0;
 }
