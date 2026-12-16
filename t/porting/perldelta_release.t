@@ -109,6 +109,15 @@ sub remove (@file_specs) {
     }
 }
 
+# Write the draft that the fragments assemble to, for the release manager
+# to work on.
+sub write_draft (@args) {
+    my ($draft, $ok, $errors) = run_tool('assemble', '--stdout', @args);
+    die "Failed to assemble the draft: $errors\n" unless $ok;
+    write_or_die('pod/perldelta.pod', $draft);
+    return $draft;
+}
+
 # The fixture is a repository of its own, so all it needs from the host is
 # the program.
 skip_all('This test needs git') if $ENV{PERL_BUILD_PACKAGING}
@@ -186,6 +195,34 @@ git('add', '--', 'MANIFEST');
 commit('List both new guides in MANIFEST');
 is(tool_ok('accepts a commit as the comparison point', 'new-docs', 'HEAD'), '',
     'prints nothing when the manifest lists no new pages');
+
+my @version = ('--version', '5.45.12');
+my @next = ('--version', '5.45.13');
+
+# The release manager turns issue references into links. One in a code
+# example has to stay as it is.
+my $issue_path = 'pod/perldelta/bug-fixes/issue.pod';
+write_or_die($issue_path,
+    "A fix.  [GH #12345]\n\n    # See GH #12345 for the details.\n    fixed();\n\n"
+    . "=begin html\n\n<pre>See GH #12346.</pre>\n\n=end html\n");
+write_draft(@version);
+
+like(tool_ok('links the issue references', 'link-issues'),
+    qr/\ALinked 1 issue reference in 'pod\/perldelta\.pod'\.\n\z/,
+    'says how many references it linked');
+
+my $linked = slurp_or_die('pod/perldelta.pod');
+unlike($linked, qr/\A=for comment makedelta/, 'finalizing removes the draft digest');
+like($linked, qr/^A fix\.  \[L<GH #12345\|https:\/\/github\.com\/Perl\/perl5\/issues\/12345>\]$/m,
+    'links a reference in the text');
+like($linked, qr/^    # See GH #12345 for the details\.$/m,
+    'leaves a reference in a code example alone');
+like($linked, qr/^<pre>See GH #12346\.<\/pre>$/m,
+    'leaves a reference in a raw POD target alone');
+
+like(tool_ok('links the issue references again', 'link-issues'),
+    qr/\ALinked 0 issue references /, 'a linked reference is not linked twice');
+is(slurp_or_die('pod/perldelta.pod'), $linked, 'the second pass changes nothing');
 
 chdir $root or die "Failed to enter '$root': $!\n";
 

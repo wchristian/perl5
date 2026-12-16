@@ -401,6 +401,32 @@ sub git_query (@args) {
     return $output;
 }
 
+# Link the issue references of the release POD. An indented paragraph is
+# shown as it is written, so a link there would come out as markup.
+sub link_delta_issues {
+    my $delta = slurp_or_die($delta_file_spec);
+    my $had_digest = $delta =~ s/\A=for comment makedelta [0-9a-f]{64}\r?\n\r?\n//;
+    my ($linked, $count) = ('', 0);
+    my @targets;
+
+    for my $part (split /(\r?\n(?:\h*\r?\n)+)/, $delta) {
+        if ($part =~ /\A=begin\h+(\S+)/) {
+            push @targets, $1;
+        } elsif ($part =~ /\A=end\h+(\S+)/) {
+            pop @targets if @targets && $targets[-1] eq $1;
+        } elsif ($part !~ /\A(?:\s|=(?:for|encoding)\b)/
+                && !grep { !/^:/ } @targets) {
+            $count += () = $part =~ /$issue_reference/g;
+            $part = link_issues($part);
+        }
+        $linked .= $part;
+    }
+
+    replace_file($delta_file_spec, $linked) if $count || $had_digest;
+    print "Linked $count issue reference" . ($count == 1 ? '' : 's')
+        . " in '$delta_file_spec'.\n";
+}
+
 # The rest of this file down to the usage text moves notes that were
 # written straight into pod/perldelta.pod, by a branch that predates the
 # fragments or by habit, into fragments.
@@ -1502,6 +1528,7 @@ Usage: perl Porting/makedelta assemble [--stdout | --force] [--empty]
        perl Porting/makedelta convert [--dry-run [FILE]]
        perl Porting/makedelta port [BRANCH | REV | REV..REV] [--amend]
        perl Porting/makedelta new-docs [REV]
+       perl Porting/makedelta link-issues
 
 Assembles pod/perldelta.pod from the fragments under pod/perldelta/.
 Requires Perl 5.36 or later. With no command, show this usage.
@@ -1577,6 +1604,9 @@ Porting/release_managers_guide.pod.
               Print draft New Documentation entries for pages added to
               MANIFEST since REV (default: the previous release tag).
               Reports removed pages separately and writes no files.
+  link-issues Turn the issue references in pod/perldelta.pod, such as
+              GH #12345, into links. It removes the draft digest and
+              leaves verbatim paragraphs and raw POD targets alone.
 USAGE
 
 my $action = @ARGV && $ARGV[0] !~ /^-/ ? shift @ARGV : 'help';
@@ -1588,6 +1618,7 @@ my %options = (
     convert            => [qw(dry-run)],
     port               => [qw(amend)],
     'new-docs'         => [],
+    'link-issues'      => [],
     help               => [],
 );
 die "Unknown makedelta command '$action'.\n\n$usage" unless exists $options{$action};
@@ -1657,6 +1688,11 @@ if ($action eq 'import') {
 if ($action eq 'convert') {
     exit import_delta($argument // $delta_file_spec, $base, \%types,
         !$opt{'dry-run'}, undef);
+}
+
+if ($action eq 'link-issues') {
+    link_delta_issues();
+    exit;
 }
 
 if ($action eq 'new-docs') {
