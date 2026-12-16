@@ -447,7 +447,9 @@ F<release_managers_guide.pod> for the release workflow.
 =item F<makedelta>
 
 Assembles F<pod/perldelta.pod> from the fragments under F<pod/perldelta/>.
-See F<Porting/how_to_write_a_perldelta.pod> for the contributor workflow.
+Run C<perl Porting/makedelta help> for commands to create fragments,
+import edits, refresh the draft, and finalize a release. See
+F<Porting/how_to_write_a_perldelta.pod> for the contributor workflow.
 
 =back
 

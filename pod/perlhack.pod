@@ -768,7 +768,8 @@ You can omit the filename and let C<create> generate one.
 If you edited F<pod/perldelta.pod> directly, C<perl Porting/makedelta
 import> moves your edits into fragments and restores the draft. For
 branches from before fragments, use C<perl Porting/makedelta port>. See
-F<Porting/how_to_write_a_perldelta.pod> for both and for draft refreshes.
+F<Porting/how_to_write_a_perldelta.pod> for both, draft refreshes, and
+release finalization.
 
 =head2 What makes for a good patch?
 

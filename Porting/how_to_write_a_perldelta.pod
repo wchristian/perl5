@@ -13,6 +13,8 @@ F<pod/perldelta.pod> are assembled from those files.
 
 =item * Updating the readable draft on blead? L</Refreshing the draft>.
 
+=item * Preparing a release? L</Finalizing the release>.
+
 =back
 
 The commands below run from the top of the checkout and need Perl 5.36
@@ -60,6 +62,10 @@ of your edited draft in the Git directory first and prints where. If
 your edits were committed, import stages the fragment changes and the
 restored draft together.
 
+Once F<pod/perldelta.pod> is finalized for a release candidate or release,
+import refuses until the next draft is started, so add a fragment for a
+new note and correct the released text in F<pod/perldelta.pod> directly.
+
 If import cannot tell where you started, name the commit before your
 first edit:
 
@@ -86,6 +92,27 @@ The fragments stay in place for the next refresh and for the release.
 If assembly refuses because someone edited the draft directly, use
 L<import|/If you edited pod/perldelta.pod> to move those edits into
 fragments before refreshing it.
+If the checked-in POD is finalized for a release or release candidate,
+leave it in place until the release manager rotates it in the
+L<New perldelta|release_managers_guide/"New perldelta"> step.
+Use C<assemble --stdout> to preview pending notes without changing it.
+
+=head2 Finalizing the release
+
+On the release branch, assemble the draft and make the final edits,
+including the acknowledgements. Commit other release changes separately.
+Then run:
+
+    perl Porting/makedelta link-issues
+    perl Porting/makedelta finalize-release
+
+The finalizer checks that the notes are present and creates one commit
+with the finished F<pod/perldelta.pod> and the deletions of the fragments
+that shipped. If it reports a missing note, put the note back, identify
+it as rewritten, or keep the fragment for the next release. See
+F<Porting/release_managers_guide.pod> for the full checklist and options.
+After the release, rotation archives the finished POD and starts the
+next draft.
 
 =head2 Updating a branch from before fragments
 

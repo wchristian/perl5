@@ -224,6 +224,89 @@ like(tool_ok('links the issue references again', 'link-issues'),
     qr/\ALinked 0 issue references /, 'a linked reference is not linked twice');
 is(slurp_or_die('pod/perldelta.pod'), $linked, 'the second pass changes nothing');
 
+my $kept = 'pod/perldelta/bug-fixes/later.pod';
+my $reworded = 'pod/perldelta/bug-fixes/reworded.pod';
+write_or_die($kept, "A later fix.\n");
+write_or_die($reworded, "The original wording.\n");
+write_draft(@version);
+my $parent = commit('Prepare the release draft');
+
+tool_fails(qr/run link-issues first/, 'requires a finished draft', 'finalize-release');
+tool_ok('prepares the issue links for the release', 'link-issues');
+tool_fails(qr/kept fragments still appear.*\Q$kept\E/s,
+    'refuses a kept fragment whose text is still in the draft',
+    'finalize-release', '--keep-fragment', $kept);
+
+my $finished = slurp_or_die('pod/perldelta.pod') =~
+    s/=item \*\n\nA later fix\.\n\n//r =~ s/The original wording\./The final wording./r;
+write_or_die('pod/perldelta.pod', $finished);
+tool_fails(qr/fragments were not found.*\Q$reworded\E/s,
+    'refuses an unconfirmed change to the original wording',
+    'finalize-release', '--keep-fragment', $kept);
+is(git('rev-parse', 'HEAD'), $parent, 'failed preflight leaves HEAD alone');
+is(git('diff', '--cached', '--name-only'), '', 'failed preflight leaves the index alone');
+ok(-f $issue_path && -f $kept && -f $reworded, 'failed preflight keeps all fragments');
+
+git('add', '--', 'pod/perldelta.pod');
+tool_fails(qr/Commit or unstage other changes/,
+    'refuses a release with a dirty index', 'finalize-release');
+git('restore', '--staged', '--', 'pod/perldelta.pod');
+
+tool_ok('commits only the finished draft and the shipped fragment deletions',
+    'finalize-release', '--keep-fragment', $kept, '--edited-fragment', $reworded);
+is(git('rev-parse', 'HEAD^'), $parent, 'creates one commit');
+is(git('diff', '--name-status', '--no-renames', $parent, 'HEAD'),
+    "M\tpod/perldelta.pod\nD\t$issue_path\nD\t$reworded",
+    'the release commit itself identifies the shipped fragments');
+is(git('show', 'HEAD:pod/perldelta.pod'), $finished =~ s/\r?\n\z//r,
+    'the commit contains the checked POD');
+ok(-f $kept, 'the future fragment stays in place');
+like(git('show', '-s', '--format=%B', 'HEAD'), qr/\Q$reworded\E/,
+    'records the editorial confirmation in the same commit');
+my $finished_guidance = qr/finished release document.*add a fragment for a new note.*correct the released text in .*directly/is;
+tool_fails($finished_guidance,
+    'does not use a historical draft to import the finished release',
+    'import', '--baseline', 'HEAD^');
+tool_fails($finished_guidance,
+    'convert explains how to work with a finished release',
+    'convert');
+tool_fails($finished_guidance,
+    'assemble explains how to work with a finished release',
+    'assemble');
+tool_ok('still previews pending notes after finalization', 'assemble', '--stdout');
+is(slurp_or_die('pod/perldelta.pod'), $finished,
+    'refusal and preview leave the finished draft alone');
+is(tool_ok('a later candidate can leave the final draft in place',
+        'finalize-release', '--keep-fragment', $kept),
+    "Perldelta is already finalized.\n", 'does not create an empty release commit');
+
+my $release_branch = git('rev-parse', '--abbrev-ref', 'HEAD');
+git('checkout', '-q', '-b', 'refreshed-blead', $parent);
+write_or_die('pod/perldelta/bug-fixes/blead-only.pod', "A new note for blead.\n");
+write_draft(@version);
+commit('Refresh the draft on blead');
+ok(!eval { git('merge', '--no-edit', $release_branch); 1 },
+    'merging the finalized release conflicts with the refreshed draft');
+my $merge_status = git('status', '--porcelain', '--untracked-files=all');
+tool_fails(qr/finished release document.*git checkout --theirs -- pod\/perldelta\.pod.*git add -- pod\/perldelta\.pod/s,
+    'port tells the release manager to keep the released POD', 'port');
+is(git('status', '--porcelain', '--untracked-files=all'), $merge_status,
+    'port leaves the release merge untouched');
+git('merge', '--abort');
+git('checkout', '-q', $release_branch);
+
+my $combined = 'pod/perldelta/bug-fixes/combined.pod';
+write_or_die($combined, "A new fix.\n\nA later fix.\n");
+my $with_combined = write_draft(@version);
+commit('Prepare another candidate');
+write_or_die('pod/perldelta.pod',
+    $with_combined =~ s/=item \*\n\nA later fix\.\n\n//r);
+tool_ok('prepares links before checking distinct entries', 'link-issues');
+tool_fails(qr/not found in the final perldelta:.*\Q$kept\E/s,
+    'one paragraph inside a bullet does not also consume a separate fragment',
+    'finalize-release');
+ok(-f $kept && -f $combined, 'neither fragment is removed on a failed check');
+
 chdir $root or die "Failed to enter '$root': $!\n";
 
 done_testing();
