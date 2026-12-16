@@ -12,7 +12,7 @@ sub header_pos ( $tree, $level, $title, $pos = 0 ) {
         return $pos if $tree->[$pos][2] eq $title;
     }
     continue { $pos++ }
-    return;    # not found
+    return undef;
 }
 
 sub next_header_pos ( $tree, $level, $pos = 0 ) {
@@ -69,7 +69,21 @@ sub as_pod ( $tree ) {
         L => sub ( $name, $attr, @nodes ) {
             return "$name<$attr->{raw}>";
         },
-        # TODO: =begin / =for
+        Data => sub ( $name, $attr, @nodes ) {
+            return @nodes;
+        },
+        for => sub ( $name, $attr, @nodes ) {
+            my $target = $attr->{target};
+
+            # Resolved targets contain formatted POD. Raw targets keep paragraphs.
+            my $separator = $attr->{'~resolve'} ? '' : "\n\n";
+            my $body = join $separator, map as_pod($_), @nodes;
+            $body =~ s/\n+\z//;
+
+            return "=for $target $body\n\n"
+              if $attr->{'~really'} eq '=for';
+            return "=begin $target\n\n$body\n\n=end $target\n\n";
+        },
         over => sub ( $name, $attr, @nodes ) {
             return "=over",
               $attr->{'~orig_content'} && " $attr->{'~orig_content'}", "\n\n",
@@ -98,26 +112,77 @@ sub pod_excerpt ( $tree, $begin, $end ) {
     return as_pod( [ Document => {}, $tree->@[ $begin .. $end ] ] );
 }
 
+# Keep the canonical order when inserting a section missing from the draft.
+my @SECTION_ACTIONS = (
+    [ 'NAME',                          'skip' ],
+    [ 'DESCRIPTION',                   'skip' ],
+    [ 'Notice',                        'copy' ],
+    [ 'Core Enhancements',             'copy' ],
+    [ 'Security',                      'copy' ],
+    [ 'Incompatible Changes',          'copy' ],
+    [ 'Deprecations',                  'copy' ],
+    [ 'Performance Enhancements',      'copy' ],
+    [ 'Modules and Pragmata',          'skip' ],
+    [ 'Documentation',                 'copy' ],
+    [ 'Diagnostics',                   'copy' ],
+    [ 'Utility Changes',               'copy' ],
+    [ 'Configuration and Compilation', 'copy' ],
+    [ 'Testing',                       'copy' ],
+    [ 'Platform Support',              'copy' ],
+    [ 'Internal Changes',              'copy' ],
+    [ 'Selected Bug Fixes',            'copy' ],
+    [ 'Known Problems',                'copy' ],
+    [ 'Errata From Previous Releases', 'copy' ],
+    [ 'Obituary',                      'copy' ],
+    [ 'Acknowledgements',              'skip' ],
+    [ 'Reporting Bugs',                'skip' ],
+    [ 'Give Thanks',                   'skip' ],
+    [ 'SEE ALSO',                      'skip' ],
+);
+
+my %ACTION_FOR = map { @$_ } @SECTION_ACTIONS;
+my @SECTION_ORDER = map { $_->[0] } @SECTION_ACTIONS;
+my %SECTION_POSITION;
+@SECTION_POSITION{@SECTION_ORDER} = 0 .. $#SECTION_ORDER;
+
 # CONTENT MANIPULATION SUBROUTINES
 
 sub copy_section ( $master, $title, $delta ) {
     my ( $master_pos, $delta_pos ) = find_pos_in( $master, $delta, $title );
 
     # find the end of the section in the delta
-    my $end_pos = next_header_pos( $delta, 1, $delta_pos ) - 1;
+    my $end_pos = (next_header_pos( $delta, 1, $delta_pos ) // @$delta) - 1;
 
     # inject the whole section from the delta
-    splice @$master, $master_pos + 1,
-      0, $delta->@[ $delta_pos + 1 .. $end_pos ];
+    if (defined $master_pos) {
+        splice @$master, $master_pos + 1, 0,
+          $delta->@[ $delta_pos + 1 .. $end_pos ];
+        return;
+    }
+
+    # When the draft omits the heading, insert it with the older section body.
+    for my $following (@SECTION_ORDER) {
+        next unless $SECTION_POSITION{$following} > $SECTION_POSITION{$title};
+
+        my $following_pos = header_pos( $master, 1, $following );
+        next unless defined $following_pos;
+
+        splice @$master, $following_pos, 0, $delta->@[ $delta_pos .. $end_pos ];
+        return;
+    }
+    push @$master, $delta->@[ $delta_pos .. $end_pos ];
 }
 
 sub remove_identical ( $master, $title, $template ) {
     my ( $master_pos, $template_pos ) =
       find_pos_in( $master, $template, $title );
+    return unless defined $master_pos && defined $template_pos;
 
     # find the end of the section in both
-    my $master_end_pos   = next_header_pos( $master,   1, $master_pos ) - 1;
-    my $template_end_pos = next_header_pos( $template, 1, $template_pos ) - 1;
+    my $master_end_pos =
+      (next_header_pos( $master, 1, $master_pos ) // @$master) - 1;
+    my $template_end_pos =
+      (next_header_pos( $template, 1, $template_pos ) // @$template) - 1;
 
     # drop the section from the master if it's identical
     # to that in the template
@@ -127,34 +192,6 @@ sub remove_identical ( $master, $title, $template ) {
         splice @$master, $master_pos, $master_end_pos - $master_pos + 1;
     }
 }
-
-# map each section to an action
-my %ACTION_FOR = (
-    'NAME'                          => 'skip',
-    'DESCRIPTION'                   => 'skip',
-    'Notice'                        => 'copy',
-    'Core Enhancements'             => 'copy',
-    'Security'                      => 'copy',
-    'Incompatible Changes'          => 'copy',
-    'Deprecations'                  => 'copy',
-    'Performance Enhancements'      => 'copy',
-    'Modules and Pragmata'          => 'skip',
-    'Documentation'                 => 'copy',
-    'Diagnostics'                   => 'copy',
-    'Utility Changes'               => 'copy',
-    'Configuration and Compilation' => 'copy',
-    'Testing'                       => 'copy',
-    'Platform Support'              => 'copy',
-    'Internal Changes'              => 'copy',
-    'Selected Bug Fixes'            => 'copy',
-    'Known Problems'                => 'copy',
-    'Errata From Previous Releases' => 'copy',
-    'Obituary'                      => 'copy',
-    'Acknowledgements'              => 'skip',
-    'Reporting Bugs'                => 'skip',
-    'Give Thanks'                   => 'skip',
-    'SEE ALSO'                      => 'skip',
-);
 
 # HELPER SUBROUTINES
 

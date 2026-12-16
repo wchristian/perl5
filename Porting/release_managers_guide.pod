@@ -527,20 +527,6 @@ When doing a MAINT release, check that perlgov lists the I<current>
 Perl Steering Council and Core Team members, in case they have changed
 since the corresponding stable release has been shipped.
 
-=for checklist skip MAINT BLEAD-POINT
-
-=head3 Merge BLEAD-POINT perldeltas
-
-When doing the first RC for BLEAD-FINAL, all perldeltas from the 5.X series
-must be merged into F<pod/perldelta.pod>. The process starts with
-
-    ./perl -Ilib Porting/merge-deltas.pl
-
-The resulting F<pod/perldelta.pod> will need to be edited.  In particular,
-lists will need to be merged.  Sections which were describe changes which
-were reverted will need to be removed.  Some items may benefit from being
-merged into a new summary.
-
 =head3 Update perldelta
 
 Be sure you are familiar with F<Porting/how_to_write_a_perldelta.pod>.
@@ -916,6 +902,20 @@ F<pod/perldelta.pod> from the previous candidate. Use
 C<perl Porting/makedelta assemble --stdout> in place of the command above. Fold
 those entries into the existing document, which already has the edits from
 the earlier candidate.
+
+=for checklist skip MAINT BLEAD-POINT
+
+=head3 Merge BLEAD-POINT perldeltas
+
+For the first RC of a BLEAD-FINAL release, assemble the pending fragments
+first. Then merge the development releases' perldeltas into
+F<pod/perldelta.pod>.
+
+ $ ./perl -Ilib Porting/merge-deltas.pl
+
+Read through the result. Combine related entries and remove notes about
+changes that were reverted. Later candidates carry forward this merged
+document.
 
 =head3 Finalize perldelta
 
