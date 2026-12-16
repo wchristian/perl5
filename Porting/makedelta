@@ -7,6 +7,9 @@ use File::Temp qw(tempfile);
 use Fcntl qw(O_WRONLY O_CREAT O_EXCL);
 use Getopt::Long qw(GetOptions Configure);
 
+# Windows make invokes this from win32, where the host perl.exe is on PATH.
+my $checkout_dir = dirname(__FILE__) . '/..';
+chdir $checkout_dir or die "Failed to enter '$checkout_dir': $!\n";
 require './Porting/pod_lib.pl';
 
 my $source_dir = 'pod/perldelta';
@@ -345,6 +348,7 @@ Usage: perl Porting/makedelta assemble [--stdout | --force] [--empty]
 
 Assembles pod/perldelta.pod from the fragments under pod/perldelta/.
 Requires Perl 5.36 or later. With no command, show this usage.
+The make delta target also runs assemble.
 
 To add a note, run create SECTION/NAME and fill in the file it prints.
 Commit that file with your change, and leave pod/perldelta.pod alone.

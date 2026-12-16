@@ -47,10 +47,10 @@ of the release that ships it.
 
 =head2 Refreshing the draft
 
-On blead, run C<perl Porting/makedelta assemble>.
+On blead, run C<make delta> or C<perl Porting/makedelta assemble>.
 Check the diff and commit only F<pod/perldelta.pod> in a separate PR:
 
-    perl Porting/makedelta assemble
+    make delta
     git diff -- pod/perldelta.pod
 
 The fragments stay in place for the next refresh and for the release.

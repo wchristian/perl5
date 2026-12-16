@@ -137,6 +137,12 @@ check_pod($checkout_draft, 'the assembled checkout fragments are valid POD');
         or diag("Move direct draft edits to fragments under pod/perldelta/. See perlhack.");
 }
 
+# Windows make invokes the assembler from win32/.
+chdir 'win32' or die "Failed to enter 'win32': $!\n";
+my $from_win32 = tool_ok('can run from the Windows makefile directory',
+    '../Porting/makedelta', 'assemble', '--stdout', '--version', $release);
+is($from_win32, $checkout_draft, 'finds the same checkout from win32');
+
 # The fixture has its own version, so that it does not follow the checkout's.
 chdir $scratch or die "Failed to enter '$scratch': $!\n";
 make_path('Porting', map { "pod/perldelta/$_" } qw(
