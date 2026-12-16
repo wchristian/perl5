@@ -225,6 +225,17 @@ sub slurp ($file) {
     return do { local $/; <$fh> };
 }
 
+sub development_archives ($tag_devel) {
+    # The build also creates a versioned alias for the current draft.
+    # Only the archived deltas are tracked.
+    my @command = ('git', 'ls-files', '--', "pod/perl$tag_devel*delta.pod");
+    open my $in_fh, '-|', @command or die "Failed to start '@command': $!\n";
+    my @archives = <$in_fh>;
+    close $in_fh or die "'@command' failed with status $?\n";
+    chomp @archives;
+    return @archives;
+}
+
 # MAIN PROGRAM
 
 sub main (@argv) {
@@ -245,7 +256,7 @@ sub main (@argv) {
         map [ $_->[0], tree_for( slurp( $_->[0] ) ) ],
         sort { $b->[1] <=> $a->[1] }
         map [ $_, m{pod/perl$tag_devel([0-9]+)delta\.pod}g ],
-        glob "pod/perl$tag_devel*delta.pod"
+        development_archives($tag_devel)
       )
     {
         my ( $file, $delta ) = @$file_tree;
