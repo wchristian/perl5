@@ -62,6 +62,25 @@ hand-maintained F<pod/perldelta.pod>. Fetch the remote you use for blead before
 rebasing or running C<port>. The tool prefers a tracked blead upstream,
 then the C<blead> ref from the C<perl5> or C<origin> remote.
 
+Rebase the branch onto blead. If the rebase stops on a conflict in
+F<pod/perldelta.pod>, run:
+
+    perl Porting/makedelta port
+    git diff --cached
+
+C<port> stages the notes it can move into fragments. If it resolves
+the draft, review the staged changes and continue the rebase or cherry-pick.
+
+If C<port> reports text it could not place during a rebase or cherry-pick,
+the draft stays conflicted. Add and stage fragments for any remaining notes
+you want to keep. Restore the destination branch's draft, then continue.
+
+    git checkout --ours -- pod/perldelta.pod
+    git add -- pod/perldelta.pod
+    git rebase --continue
+
+For a cherry-pick, use C<git cherry-pick --continue> for the last step.
+
 After rebasing an older branch, run C<perl Porting/makedelta port> even
 if the rebase had no conflict. Draft edits can carry forward without a
 conflict. Review and commit any resulting changes.

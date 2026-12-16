@@ -434,6 +434,97 @@ is(slurp_or_die('pod/perldelta.pod'), $edited, 'keeps the document until the res
 git('reset', '-q', '--hard');
 git('clean', '-q', '-fd');
 
+# Blead gains a note at the place where the old branch added its own, so
+# applying the old commit stops on a conflict in the document.
+git('checkout', '-q', '-b', 'converted-topic', $converted);
+edit_delta(sub { s/^An existing fix\.\n\n\K/=item *\n\nA topic-only fix.\n\n/m or die });
+commit('Edit the draft after conversion');
+
+git('checkout', '-q', 'blead');
+write_or_die('pod/perldelta/bug-fixes/later.pod', "A later fix on blead.\n");
+tool_ok('refreshes the document on blead', 'assemble');
+commit('Add a note on blead');
+
+git('checkout', '-q', '-b', 'picked');
+ok(!eval { git('cherry-pick', $old_notes); 1 }, 'the old commit conflicts with the assembled document');
+
+$ported = tool_ok('ports the commit that stopped a cherry-pick', 'port');
+like($ported, qr/\APorting the commit that is being applied\.\n/, 'recognises the conflict');
+like($ported, qr{^added    pod/perldelta/bug-fixes/4321-ported-fix-foo\.pod$}m,
+    'ports the notes of that commit');
+
+git('cherry-pick', '--continue');
+is(git('show', '--format=%s', '--name-only', 'HEAD'), join("\n", 'Fix things (#777)', '',
+    'pod/perldelta/bug-fixes/4321-ported-fix-foo.pod',
+    'pod/perldelta/configuration/777-configure-probes-new-thing.pod'),
+    'the commit is applied with fragments in place of its edits');
+
+git('checkout', '-q', '-b', 'unplaced-note', $old_notes);
+edit_delta(sub {
+    s/^(?==head1 Selected Bug Fixes)/=head1 Surprises\n\nThis belongs to no section.\n\n/m
+        or die "missing Selected Bug Fixes section";
+});
+git('add', '--', 'pod/perldelta.pod');
+git('commit', '-q', '--amend', '--no-edit');
+my $with_unplaced = git('rev-parse', 'HEAD');
+my $placed = join "\n",
+    'pod/perldelta/bug-fixes/4321-ported-fix-foo.pod',
+    'pod/perldelta/configuration/777-configure-probes-new-thing.pod';
+
+for my $operation ('rebase', 'cherry-pick') {
+    my $target = $operation eq 'rebase' ? 'blead' : $with_unplaced;
+    my $start = $operation eq 'rebase' ? $with_unplaced : 'blead';
+    git('checkout', '-q', '-b', "unplaced-$operation", $start);
+    ok(!eval { git($operation, $target); 1 }, "the draft conflicts during $operation");
+    # Some Git versions leave REBASE_HEAD behind after the rebase ends.
+    git('update-ref', 'REBASE_HEAD', $with_unplaced) if $operation eq 'cherry-pick';
+    my $conflicted = slurp_or_die('pod/perldelta.pod');
+
+    my $commands = <<"RECOVERY";
+    git checkout --ours -- pod/perldelta.pod
+    git add -- pod/perldelta.pod
+    git $operation --continue
+RECOVERY
+    tool_fails(qr/Not ported:.*This belongs to no section\..*\Q$commands\E/s,
+        "prints recovery steps for an unplaced note during $operation", 'port');
+    is(slurp_or_die('pod/perldelta.pod'), $conflicted,
+        "leaves the conflicted draft intact during $operation");
+    is(git('diff', '--cached', '--name-only', '--', 'pod/perldelta/'), $placed,
+        "stages the notes it placed during $operation");
+
+    git('checkout', '--ours', '--', 'pod/perldelta.pod');
+    git('add', '--', 'pod/perldelta.pod');
+    git($operation, '--continue');
+    is(git('diff', '--name-only', 'blead', 'HEAD'), $placed,
+        "the recovery steps finish the $operation with only the fragments");
+}
+
+# Merging blead into the old branch conflicts the other way around.
+git('checkout', '-q', '-b', 'merged', $old_notes);
+ok(!eval { git('merge', '-q', 'blead'); 1 }, 'merging blead conflicts in the document');
+git('update-ref', 'REBASE_HEAD', $with_unplaced);
+
+$ported = tool_ok('ports the edits of the branch that is being merged into', 'port');
+like($ported, qr/\APorting the side of the merge that edited 'pod\/perldelta\.pod'\.\n/,
+    'works out which side wrote into the document');
+like($ported, qr{^added    pod/perldelta/bug-fixes/4321-ported-fix-foo\.pod$}m,
+    'ports the notes of that side');
+
+git('commit', '-q', '--no-edit');
+is(git('diff', '--name-only', 'blead', 'HEAD'), join("\n",
+    'pod/perldelta/bug-fixes/4321-ported-fix-foo.pod',
+    'pod/perldelta/configuration/777-configure-probes-new-thing.pod'),
+    'the merge differs from blead by the two fragments');
+
+git('checkout', '-q', 'converted-topic');
+ok(!eval { git('merge', '-q', 'blead'); 1 }, 'a post-conversion topic can also conflict');
+like(tool_ok('ports a conflicted merge with the template on both sides', 'port'),
+    qr{^added    pod/perldelta/bug-fixes/topic-only-fix\.pod$}m,
+    'recognises the hand edit from the stale digest');
+git('commit', '-q', '--no-edit');
+is(git('diff', '--name-only', 'blead', 'HEAD'),
+    'pod/perldelta/bug-fixes/topic-only-fix.pod', 'the resolved merge carries the topic fragment');
+
 # Older branches can replace a starter bullet with a real module note.
 git('checkout', '-q', '-b', 'legacy-module-note', $by_hand);
 edit_delta(sub {
@@ -494,6 +585,15 @@ like(tool_ok('prefers the upstream of the branch', 'port'),
 git('config', '--unset', "branch.topic.$_") for qw(remote merge);
 git('update-ref', '-d', "refs/remotes/$_/blead") for qw(mine theirs origin);
 git('branch', '-m', 'trunk', 'blead');
+
+# Two branches that have merged each other have two merge bases.
+my $tree = git('rev-parse', 'HEAD^{tree}');
+my ($ours, $theirs) = (git('rev-parse', 'topic'), git('rev-parse', 'blead'));
+git('update-ref', 'refs/heads/blead', git('commit-tree', $tree, '-p', $theirs, '-p', $ours, '-m', 'Merge'));
+git('reset', '-q', '--hard', git('commit-tree', $tree, '-p', $ours, '-p', $theirs, '-m', 'Merge'));
+
+tool_fails(qr/\AHEAD and blead have more than one merge base\. Name the changes to port with port REV\.\.REV\.\n\z/,
+    'does not pick between merge bases', 'port');
 
 chdir $root or die "Failed to enter '$root': $!\n";
 

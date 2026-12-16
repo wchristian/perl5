@@ -758,6 +758,7 @@ sub revision_delta ($revision) {
 # Decide which two versions of the document to compare. Return the old
 # and new text, the revision whose copy replaces the edited file (if the
 # edits are in this checkout), and the commits to search for an issue.
+# For a conflicted rebase or cherry-pick, also name the operation to continue.
 sub port_source ($request) {
     die "port needs a Git checkout\n" unless -e '.git';
     my $working = -f $delta_file_spec ? slurp_or_die($delta_file_spec) : '';
@@ -781,6 +782,41 @@ sub port_source ($request) {
         return ($old, $new, ($new eq $working ? $from : undef), "$from..$to");
     }
 
+    # A rebase, cherry-pick or merge that stopped on the document. Port
+    # the side that edited it by hand and keep the assembled copy.
+    if (length git_output('ls-files', '--unmerged', '--', $delta_file_spec)) {
+        # REBASE_HEAD can survive a completed rebase. Check the operation's
+        # state before using it, including for the apply backend.
+        my $rebasing = grep {
+            my $path = git_output('rev-parse', '--git-path', $_) =~ s/\r?\n\z//r;
+            -e $path;
+        } qw(rebase-merge rebase-apply/rebasing);
+        my ($state, $operation) = $rebasing
+            ? ('REBASE_HEAD', 'rebase') : ('CHERRY_PICK_HEAD', 'cherry-pick');
+        if (defined git_query('rev-parse', '--verify', '--quiet', $state)) {
+            print "Porting the commit that is being applied.\n";
+            return (revision_delta("$state^"), revision_delta($state), 'HEAD',
+                "$state^..$state", $operation);
+        }
+
+        die "'$delta_file_spec' has conflicts that port cannot read. "
+            . "Name the changes to port with port REV..REV.\n"
+            unless defined git_query('rev-parse', '--verify', '--quiet', 'MERGE_HEAD');
+
+        my @parents = qw(HEAD MERGE_HEAD);
+        my %drafts = map { $_ => revision_delta($_) } @parents;
+
+        my $base = git_output('merge-base', 'HEAD', 'MERGE_HEAD') =~ s/\s+\z//r;
+        my @assembled = grep { generated_delta($drafts{$_}) } @parents;
+        die "Cannot identify one assembled perldelta in the merge. Resolve it by hand.\n"
+            unless @assembled == 1;
+        my $kept = $assembled[0];
+        my ($edited) = grep { $_ ne $kept } @parents;
+        print "Porting the side of the merge that edited '$delta_file_spec'.\n";
+        return (revision_delta($base), $drafts{$edited}, $kept,
+            "$base..$edited");
+    }
+
     # Otherwise port what this branch has done since it left blead,
     # committed or not.
     my $base = branch_point('HEAD');
@@ -788,6 +824,7 @@ sub port_source ($request) {
 }
 
 sub check_port_index ($restore_from) {
+    return if length git_output('ls-files', '--unmerged', '--', $delta_file_spec);
     return unless length git_output('diff', '--cached', '--name-only', '--', $delta_file_spec);
 
     my $indexed = git_query('show', ":0:$delta_file_spec");
@@ -801,7 +838,7 @@ sub check_port_index ($restore_from) {
 }
 
 sub port_notes ($request, $base, $types) {
-    my ($old_text, $new_text, $restore_from, $range) = port_source($request);
+    my ($old_text, $new_text, $restore_from, $range, $operation) = port_source($request);
     check_port_index($restore_from) if defined $restore_from;
 
     my $template = template_slots($base);
@@ -894,6 +931,17 @@ sub port_notes ($request, $base, $types) {
 
     if (@unplaced) {
         my $instructions = "Add these by hand. '$delta_file_spec' was left as it is.\n";
+        if (defined $operation) {
+            $instructions = <<"RECOVERY";
+Fragments already ported are staged.
+Keep any remaining notes by adding and staging fragments manually.
+Restore the destination branch's draft, then continue.
+
+    git checkout --ours -- $delta_file_spec
+    git add -- $delta_file_spec
+    git $operation --continue
+RECOVERY
+        }
         warn join("\n\n", 'Not ported:', @unplaced, $instructions);
         exit 1;
     }
@@ -951,7 +999,9 @@ them moved to fragments. This needs Git.
 
   port        Turn the notes that this branch has added to pod/perldelta.pod
               since it left blead into fragments, and put the assembled
-              file back. Uncommitted edits count.
+              file back. Uncommitted edits count. When a rebase, cherry-pick
+              or merge has stopped on a conflict in that file, port the
+              notes of the commit being applied and resolve the conflict.
               Give a BRANCH to port its notes into this checkout, or a REV
               or REV..REV for exactly those commits. The result is staged.
               Reports any text it could not port and leaves the draft in
