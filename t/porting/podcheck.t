@@ -1431,10 +1431,10 @@ package My::Pod::Checker {      # Extend Pod::Checker
         # file, 0 if it didn't
 
         my $self = shift;
-        my $filename = shift;
+        my $file_spec = shift;
         # ignores 2nd param, which is output file.  Always uses undef
 
-        if ($filename eq $delta_draft_file_spec && defined $delta_draft) {
+        if ($file_spec eq $delta_draft_file_spec && defined $delta_draft) {
             open my $in_fh, '<', \$delta_draft
                 or die "Failed to open assembled POD for read: $!\n";
 
@@ -1443,16 +1443,16 @@ package My::Pod::Checker {      # Extend Pod::Checker
             return 1;
         }
 
-        if (open my $in_fh, '<:bytes', $filename) {
+        if (open my $in_fh, '<:bytes', $file_spec) {
             $self->SUPER::parse_from_file($in_fh, undef);
             close $in_fh;
             return 1;
         }
 
         # If couldn't open file, perhaps it was transitory, and hence not an error
-        return 0 unless -e $filename;
+        return 0 unless -e $file_spec;
 
-        die "Can't open '$filename': $!\n";
+        die "Failed to open '$file_spec' for read: $!\n";
     }
 }
 
