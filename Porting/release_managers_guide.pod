@@ -995,21 +995,15 @@ repeat the options for each affected fragment.
 If a later candidate leaves the finalized POD unchanged and retires no
 more fragments, there is no new perldelta commit to make.
 
-=for checklist skip BLEAD-POINT MAINT RC
+=for checklist skip BLEAD-POINT MAINT
 
 =head3 Remove stale perldeltas
 
-For the first RC release that is ONLY for a BLEAD-FINAL, the perldeltas
-from the BLEAD-POINT releases since the previous BLEAD-FINAL should have
-now been consolidated into the current perldelta, and hence are now just
-useless clutter.  They can be removed using:
+After consolidating the development perldeltas for BLEAD-FINAL, remove
+those versioned files. For example, when preparing perl 5.46.0, you would
+remove the archived 5.45.x development deltas.
 
- $ git rm <file1> <file2> ...
-
-For example, for RC0 of 5.16.0:
-
- $ cd pod
- $ git rm perldelta515*.pod
+ $ git rm -- 'pod/perl545*delta.pod'
 
 =for checklist skip BLEAD-FINAL BLEAD-POINT
 
