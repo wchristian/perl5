@@ -7,6 +7,10 @@ how_to_write_a_perldelta - How to write a perldelta
 A fragment is a POD file under F<pod/perldelta/>. The release notes in
 F<pod/perldelta.pod> are assembled from those files.
 
+    +------------------+     +------------------+     +------------------+
+    |  Add fragments   | --> |  Refresh draft   | --> | Finalize release |
+    +------------------+     +------------------+     +------------------+
+
 =over 4
 
 =item * Writing a PR? L</Adding a fragment>.
