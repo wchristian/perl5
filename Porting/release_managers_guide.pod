@@ -846,9 +846,9 @@ action from the last commit, but double-check the listed date.)
 
 =head4 Add Module::CoreList version bump to perldelta
 
-Add a C<modules-updated> fragment under F<pod/perldelta/> if this
-version of Module::CoreList needs a note about its changes. The
-automated update in L</"Finalize perldelta"> fills in the version bump.
+Add a fragment under F<pod/perldelta/modules-updated/> if this version
+of Module::CoreList needs a note about its changes. The automated update
+in L</"Finalize perldelta"> fills in the version bump.
 
 =for checklist skip RC
 

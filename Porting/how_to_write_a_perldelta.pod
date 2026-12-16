@@ -22,29 +22,16 @@ C<perl Porting/makedelta>.
 
 =head2 Adding a fragment
 
-    pod/perldelta/12345-fix-regex.bug-fixes.pod
+    cp pod/perldelta/bug-fixes/template.pod.in \
+        pod/perldelta/bug-fixes/12345-fix-regex.pod
 
-Write the note into a new file under F<pod/perldelta/>, named
-F<NAME.SECTION.pod>. Use a short name with the issue or PR number if you
-have one. C<perl Porting/makedelta> lists the sections with the headings
-they appear under.
+Each section has a directory under F<pod/perldelta/>, and
+F<pod/perldelta/base.pod.in> shows which heading it belongs to. Copy the
+F<template.pod.in> of your section to a F<.pod> file next to it. Use a
+short fragment name with the issue or PR number if you have one.
 
-In most sections a fragment is only the text of the note, and the
-assembler makes a list item of it. In the sections below it starts with
-a line that says what the note is about, followed by a blank line and
-the text. Notes that start with the same heading or item share it.
-
-    core-enhancements, security,       =head2 Title of the change
-    incompatible-changes, deprecations
-    utilities                          =head2 F<name-of-the-utility>
-    documentation-new,                 =head3 L<name-of-the-page>
-    documentation-updated
-    platforms-new, platforms-changed,  =item Name of the platform
-    platforms-discontinued
-    modules-updated                    L<Module> has been upgraded from
-                                       version A.xx to B.yy.
-    diagnostics-new-errors,            L<Message|perldiag/"Message">
-    diagnostics-new-warnings
+Open the copy and replace the placeholders. Keep the heading or named
+item that the templates of some sections start with, and fill it in.
 
 Preview the note in context with C<perl Porting/makedelta assemble
 --stdout>. Commit the fragment with your code. Leave

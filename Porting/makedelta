@@ -2,6 +2,7 @@
 use v5.36;
 use Digest::SHA qw(sha256_hex);
 use File::Basename qw(dirname);
+use File::Find qw(find);
 use File::Temp qw(tempfile);
 use Getopt::Long qw(GetOptions Configure);
 
@@ -66,33 +67,31 @@ POD
 sub fragment_paths ($types) {
     my %paths;
 
-    opendir my $dir_fh, $source_dir
-        or die "Failed to open '$source_dir': $!\n";
-    for my $filename (readdir $dir_fh) {
-        my $file_spec = "$source_dir/$filename";
+    find({
+        no_chdir => 1,
+        wanted => sub {
+            my $file_spec = $File::Find::name;
 
-        # Ignore the base template, and the scratch files that editors and
-        # merge tools leave next to a fragment.
-        next if $file_spec eq $template_file_spec
-            || $filename =~ /\A(?:\..*|\#.+\#)\z|(?:~|\.orig|\.rej|\.bak)\z/;
+            # Ignore the templates used to start notes, and the scratch files
+            # that editors and merge tools leave next to a fragment.
+            return if -d $file_spec
+                || $file_spec =~ m{(?:\A|/)(?:\.[^/]+|\#[^/]+\#)\z|(?:~|\.orig|\.rej|\.bak)\z};
+            return if $file_spec eq $template_file_spec
+                || $file_spec =~ m{/template\.pod\.in\z};
 
-        # A fragment names its section before the extension.
-        my ($type) = $filename =~ /\A[^\r\n]+\.([\w-]+)\.pod\z/;
-        die "Invalid perldelta fragment path '$file_spec'. "
-            . "Name it NAME.SECTION.pod or move scratch files out of '$source_dir'.\n"
-            unless -f $file_spec && defined $type;
-        die "Unknown perldelta section '$type' in '$file_spec'. The sections are:\n"
-            . section_list($types)
-            unless exists $types->{$type};
-        push @{$paths{$type}}, $file_spec;
-    }
-    closedir $dir_fh;
+            die "Invalid perldelta fragment path '$file_spec'. "
+                . "Use a .pod file or move scratch files out of '$source_dir'.\n"
+                unless -f $file_spec && $file_spec =~ /\.pod\z/
+                    && $file_spec !~ /[\r\n]/;
+
+            my ($type) = $file_spec =~ m{\A\Q$source_dir\E/([^/]+)/[^/]+\.pod\z};
+            die "Unknown perldelta type in '$file_spec'\n"
+                unless defined $type && exists $types->{$type};
+            push @{$paths{$type}}, $file_spec;
+        },
+    }, $source_dir);
 
     return \%paths;
-}
-
-sub section_list ($types) {
-    return join '', map { sprintf "  %-26s %s\n", $_, $types->{$_} } sort keys %$types;
 }
 
 sub expand_variables ($text, $variables, $file_spec) {
@@ -138,6 +137,8 @@ sub render_entries ($paths, $style, $level, $version) {
     for my $file_spec (sort @$paths) {
         my $entry = fragment_text($file_spec);
         die "Empty perldelta fragment '$file_spec'\n" unless length $entry;
+        die "Unfilled perldelta fragment '$file_spec'\n"
+            if unfilled_fragment($entry);
 
         # A fragment must fit inside the section that owns its template slot.
         my @headings = $entry =~ /^=head([1-4])\b/mg;
@@ -278,6 +279,12 @@ sub replace_file ($file_spec, $content) {
         or die "Failed to rename '$temp_file_spec' to '$file_spec': $!\n";
 }
 
+sub unfilled_fragment ($entry) {
+    return $entry =~ /^\h*XXX\b/m
+        || $entry =~ /L<XXX[|>]|perldiag\/"XXX"|A\.xx to B\.yy/
+        || $entry =~ /^=(?:head[1-4]|item) .*\bXXX\b/m;
+}
+
 my $usage = <<'USAGE';
 Usage: perl Porting/makedelta assemble [--stdout | --force] [--empty]
                              [--version X.Y.Z] [--previous X.Y.Z] [--earlier X.Y.Z]
@@ -285,9 +292,8 @@ Usage: perl Porting/makedelta assemble [--stdout | --force] [--empty]
 Assembles pod/perldelta.pod from the fragments under pod/perldelta/.
 Requires Perl 5.36 or later. With no command, show this usage.
 
-To add a note, write it to pod/perldelta/NAME.SECTION.pod, with one of
-the sections listed below. Commit that file with your change, and leave
-pod/perldelta.pod alone.
+To add a note, copy its section's template.pod.in to NAME.pod and fill it in.
+Commit that file with your change, and leave pod/perldelta.pod alone.
 Use assemble --stdout to preview the result.
 {{DELTA_VERSION}} in a fragment expands to the target release.
 
@@ -313,8 +319,13 @@ die "Unknown makedelta command '$action'.\n\n$usage" unless exists $options{$act
 my %opt;
 Configure(qw(no_auto_abbrev no_ignore_case permute));
 GetOptions(\%opt, 'help|h', @{$options{$action}}) or die $usage;
+if ($opt{help} || $action eq 'help') {
+    print $usage;
+    exit;
+}
+die $usage if @ARGV || ($opt{stdout} && $opt{force});
 
-# The template defines the sections contributors can use.
+# The template defines the categories contributors can use.
 my $base = slurp_or_die($template_file_spec);
 $base =~ s/\r\n/\n/g;
 my %types;
@@ -329,12 +340,6 @@ while ($base =~ /^=head[1-4]\h+(.+?)\h*$|^=for perldelta ([\w-]+) (?:list|pod|he
         if exists $types{$type};
     $types{$type} = $heading // '';
 }
-
-if ($opt{help} || $action eq 'help') {
-    print $usage, "\nThe sections and the headings they appear under:\n\n", section_list(\%types);
-    exit;
-}
-die $usage if @ARGV || ($opt{stdout} && $opt{force});
 
 my $paths = $opt{empty} ? {} : fragment_paths(\%types);
 

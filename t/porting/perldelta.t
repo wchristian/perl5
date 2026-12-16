@@ -89,19 +89,33 @@ sub check_pod ($text, $description) {
 my $release = join '.', @{get_pod_metadata(1)->{delta_version}};
 my @preview = ('Porting/makedelta', 'assemble', '--stdout', '--version', $release);
 
+{
+    # Assembly can succeed without a starter template, even though a
+    # contributor can no longer copy it to add a note in that section.
+    my $base = slurp_or_die('pod/perldelta/base.pod.in');
+    my @types = $base =~ /^=for perldelta ([\w-]+) \h*\S+/mg;
+    my @missing = grep { !-f $_ }
+        map { "pod/perldelta/$_/template.pod.in" } @types;
+    ok(@types && !@missing, 'every perldelta section has a fragment template')
+        or diag(@missing ? join("\n", map { "Missing $_" } @missing)
+                         : 'No fragment sections found in pod/perldelta/base.pod.in');
+}
+
 my $checkout_draft = tool_ok('renders the fragments in this checkout', @preview);
 check_pod($checkout_draft, 'the assembled checkout fragments are valid POD');
 {
     my $before = slurp_or_die('pod/perldelta.pod');
-    my $usage = tool_ok('bare makedelta shows usage', 'Porting/makedelta');
-    like($usage, qr/^Usage: /m, 'running without a command shows what to run next');
-    like($usage, qr/^  bug-fixes +Selected Bug Fixes$/m, 'usage lists the sections');
+    like(tool_ok('bare makedelta shows usage', 'Porting/makedelta'),
+        qr/^Usage: /m, 'running without a command shows what to run next');
     is(slurp_or_die('pod/perldelta.pod'), $before, 'usage does not refresh the draft');
 }
 
 # The fixture has its own version, so that it does not follow the checkout's.
 chdir $scratch or die "Failed to enter '$scratch': $!\n";
-make_path('Porting', 'pod/perldelta');
+make_path('Porting', map { "pod/perldelta/$_" } qw(
+    bug-fixes modules-updated documentation-updated diagnostics-new-errors
+    diagnostics-new-warnings platforms-changed
+));
 
 for my $file_spec (qw(
     Porting/makedelta
@@ -119,8 +133,8 @@ write_or_die('patchlevel.h', <<'HEADER');
 #define PERL_SUBVERSION     11
 HEADER
 
-my $first = 'pod/perldelta/first.bug-fixes.pod';
-my $last = 'pod/perldelta/last.bug-fixes.pod';
+my $first = 'pod/perldelta/bug-fixes/first.pod';
+my $last = 'pod/perldelta/bug-fixes/last.pod';
 my $previous_delta = 'pod/perl54511delta.pod';
 
 write_or_die($previous_delta,
@@ -129,25 +143,25 @@ write_or_die($previous_delta,
 write_or_die($first, "First fix in {{DELTA_VERSION}}.\n");
 write_or_die($last, "Last fix.\n\nFollow-up details.\n");
 
-write_or_die('pod/perldelta/module.modules-updated.pod',
+write_or_die('pod/perldelta/modules-updated/module.pod',
     "L<strict> has been upgraded from version 1.01 to 1.02.\n");
 
-write_or_die('pod/perldelta/first.diagnostics-new-errors.pod', "An error.\n");
-write_or_die('pod/perldelta/first.diagnostics-new-warnings.pod',
+write_or_die('pod/perldelta/diagnostics-new-errors/first.pod', "An error.\n");
+write_or_die('pod/perldelta/diagnostics-new-warnings/first.pod',
     "A warning.\n");
-write_or_die('pod/perldelta/last.diagnostics-new-warnings.pod',
+write_or_die('pod/perldelta/diagnostics-new-warnings/last.pod',
     "Another warning.\n");
 
-write_or_die('pod/perldelta/first.documentation-updated.pod',
+write_or_die('pod/perldelta/documentation-updated/first.pod',
     "=head3 L<perlfunc>\n\nThe first change to perlfunc.\n");
-write_or_die('pod/perldelta/last.documentation-updated.pod',
+write_or_die('pod/perldelta/documentation-updated/last.pod',
     "=head3 L<perlfunc>\n\nThe other change to perlfunc.\n");
 
-write_or_die('pod/perldelta/first.platforms-changed.pod',
+write_or_die('pod/perldelta/platforms-changed/first.pod',
     "=item Windows\n\nThe first Windows change.\n");
-write_or_die('pod/perldelta/last.platforms-changed.pod',
+write_or_die('pod/perldelta/platforms-changed/last.pod',
     "=item Windows\n\nThe other Windows change.\n");
-write_or_die('pod/perldelta/other.platforms-changed.pod',
+write_or_die('pod/perldelta/platforms-changed/other.pod',
     "=item VMS\n\nA VMS change.\n");
 
 my @makedelta = ('Porting/makedelta');
@@ -163,8 +177,8 @@ like($draft, qr/=item \*\n\nFirst fix in 5\.45\.12\.\n\n=item \*\n\nLast fix\./,
 
 like($draft, qr/=head1 Modules and Pragmata.*=head2 Updated Modules and Pragmata/s,
     'keeps the parent of a populated subsection');
-unlike($draft, qr/=head1 Core Enhancements|=head2 New Modules and Pragmata/,
-    'omits empty sections');
+unlike($draft, qr/XXX|=head1 Core Enhancements|=head2 New Modules and Pragmata/,
+    'omits starters and empty sections');
 
 ok(!-e 'pod/perldelta.pod', 'stdout leaves the current document alone');
 check_pod($draft, 'draft is valid POD');
@@ -241,7 +255,7 @@ is(tool_ok('previews the next draft before patchlevel.h catches up', @makedelta,
 # Scratch files from editors and merges do not get in the way.
 write_or_die("$first.orig", "A merge leftover.\n");
 write_or_die("$first~", "An editor backup.\n");
-my $autosave = 'pod/perldelta/#first.bug-fixes.pod#';
+my $autosave = 'pod/perldelta/bug-fixes/#first.pod#';
 write_or_die($autosave, "An Emacs autosave.\n");
 is(tool_ok('renders a preview with an Emacs autosave present', @makedelta, 'assemble', '--stdout'),
     $draft, 'only saved fragments are assembled');
@@ -249,29 +263,11 @@ for my $file_spec ("$first.orig", "$first~", $autosave) {
     unlink $file_spec or die "Failed to remove '$file_spec': $!\n";
 }
 
-my $stray = 'pod/perldelta/note.bug-fixes.txt';
+my $stray = 'pod/perldelta/bug-fixes/note.txt';
 write_or_die($stray, "A note with the wrong extension.\n");
 tool_fails(qr/Invalid perldelta fragment path '\Q$stray\E'/,
     'rejects a note that would otherwise be left out', @makedelta, 'assemble', '--stdout', @version);
 unlink $stray or die "Failed to unlink '$stray': $!\n";
-
-my $unsorted = 'pod/perldelta/note.pod';
-write_or_die($unsorted, "A note without a section.\n");
-tool_fails(qr/Invalid perldelta fragment path '\Q$unsorted\E'\. Name it NAME\.SECTION\.pod/,
-    'a note has to name its section', @makedelta, 'assemble', '--stdout', @version);
-unlink $unsorted or die "Failed to unlink '$unsorted': $!\n";
-
-my $misnamed = 'pod/perldelta/note.bugfix.pod';
-write_or_die($misnamed, "A note for a section that does not exist.\n");
-tool_fails(qr/Unknown perldelta section 'bugfix' in '\Q$misnamed\E'.*^  bug-fixes +Selected Bug Fixes$/ms,
-    'an unknown section gets the list of sections', @makedelta, 'assemble', '--stdout', @version);
-unlink $misnamed or die "Failed to unlink '$misnamed': $!\n";
-
-my $subdirectory = 'pod/perldelta/bug-fixes';
-make_path($subdirectory);
-tool_fails(qr/Invalid perldelta fragment path '\Q$subdirectory\E'/,
-    'rejects a directory', @makedelta, 'assemble', '--stdout', @version);
-rmdir $subdirectory or die "Failed to remove '$subdirectory': $!\n";
 
 write_or_die($first, "\xEF\xBB\xBFFirst fix in {{DELTA_VERSION}}.\n");
 my $bom = tool_ok('accepts a fragment with a BOM', @makedelta, 'assemble', '--stdout', @version);
@@ -285,9 +281,12 @@ write_or_die($first, "A fix in {{delta_version}}.\n");
 tool_fails(qr/Unknown perldelta variable delta_version in '\Q$first\E'/,
     'rejects an unknown version token', @makedelta, 'assemble', '--stdout', @version);
 
+write_or_die($first, "XXX\n");
+tool_fails(qr/Unfilled perldelta fragment '\Q$first\E'/,
+    'rejects a copy of the starter', @makedelta, 'assemble', '--stdout', @version);
 write_or_die($first, "First fix in {{DELTA_VERSION}}.\n");
 
-my $unnamed = 'pod/perldelta/first.platforms-changed.pod';
+my $unnamed = 'pod/perldelta/platforms-changed/first.pod';
 write_or_die($unnamed, "A change for some platform.\n");
 tool_fails(qr/Expected '\Q$unnamed\E' to start with an =item NAME line/,
     'a platform note has to name its platform', @makedelta, 'assemble', '--stdout', @version);

@@ -9,8 +9,9 @@ TODO: fill description here
 -------------------------------------------------------------------------------
 <!--
 Significant or noteworthy changes to Perl need a release note under
-pod/perldelta/. Write it to a new file named NAME.SECTION.pod there,
-and include it in this pull request. Leave
+pod/perldelta/. Copy the template.pod.in of the note's section to a new
+.pod file next to it,
+fill it in, and include it in this pull request. Leave
 pod/perldelta.pod, which is assembled from those files, out of the pull
 request.
 See "Updating perldelta" in pod/perlhack.pod.
