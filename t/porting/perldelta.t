@@ -171,6 +171,7 @@ my $last = 'pod/perldelta/bug-fixes/last.pod';
 my $copy_from = 'pod/perldelta/bug-fixes/template.pod.in';
 my $previous_delta = 'pod/perl54511delta.pod';
 
+write_or_die('pod/.gitignore', "/perl54512delta.pod\n");
 write_or_die($previous_delta,
     "This document describes differences between the 5.45.10 release and the 5.45.11 release.\n");
 

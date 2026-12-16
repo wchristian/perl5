@@ -147,6 +147,7 @@ write_or_die('patchlevel.h', <<'HEADER');
 #define PERL_SUBVERSION     12
 HEADER
 
+write_or_die('pod/.gitignore', "/perl54512delta.pod\n");
 git('init', '-q');
 
 write_or_die('MANIFEST', "pod/perlold.pod\tAn old page\n");

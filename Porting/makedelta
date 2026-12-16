@@ -383,6 +383,45 @@ sub replace_file ($file_spec, $content) {
         or die "Failed to rename '$temp_file_spec' to '$file_spec': $!\n";
 }
 
+sub write_draft ($content, $force, $version) {
+    my $alias_filename = 'perl' . join('', split /\./, $version) . 'delta.pod';
+    my $gitignore_file_spec = 'pod/.gitignore';
+    my $gitignore = slurp_or_die($gitignore_file_spec);
+    my @aliases = $gitignore =~ m{^/(perl\d+delta\.pod)\r?$}mg;
+    die "Expected a single current delta entry in '$gitignore_file_spec'\n"
+        unless @aliases == 1;
+
+    my ($old_alias_filename) = @aliases;
+    if ($old_alias_filename eq $alias_filename) {
+        update_delta($content, $force);
+        return;
+    }
+
+    # Retargeting can replace a generated alias. An archive belongs to its release.
+    my $old_alias_file_spec = "pod/$old_alias_filename";
+    my $alias_file_spec = "pod/$alias_filename";
+    my $manifest = slurp_or_die('MANIFEST');
+    die "'$alias_file_spec' is already listed in MANIFEST\n"
+        if $manifest =~ /^\Q$alias_file_spec\E\s/m;
+
+    update_delta($content, $force);
+
+    if ((-e $old_alias_file_spec || -l $old_alias_file_spec)
+            && $manifest !~ /^\Q$old_alias_file_spec\E\s/m) {
+        unlink $old_alias_file_spec
+            or die "Failed to unlink '$old_alias_file_spec': $!\n";
+    }
+
+    my @include = map { "-I$_" } grep { !ref } @INC;
+    system($^X, @include, 'Porting/pod_rules.pl') == 0
+        or die "POD metadata regeneration failed. Fix the error and rerun makedelta.\n";
+
+    # Keep the old alias in .gitignore until regeneration succeeds so a retry
+    # also updates metadata when the draft already names the new release.
+    $gitignore =~ s{^/\Q$old_alias_filename\E(?=\r?$)}{/$alias_filename}m;
+    replace_file($gitignore_file_spec, $gitignore);
+}
+
 sub git_output (@args) {
     open my $in_fh, '-|', 'git', @args or die "Failed to start 'git @args': $!\n";
     binmode $in_fh or die "Failed to set binary mode for 'git @args': $!\n";
@@ -1691,7 +1730,8 @@ Use assemble --stdout to preview the result.
               Fill the starter's heading or item title, when it has one.
   --empty     Render the skeleton without fragments.
   --force     Replace pod/perldelta.pod even if it has been edited.
-  --version   Set the target release.
+  --version   Set the target release. In-place retargeting also updates the
+              build rules for the versioned POD. Run make to rebuild the alias.
   --previous  Set the comparison release. Defaults to the preceding point
               release or, for a new series, the preceding stable release.
   --earlier   Set the comparison used by the previous release's delta.
@@ -1876,5 +1916,5 @@ if ($opt{stdout}) {
     binmode STDOUT or die "Failed to set binary mode for stdout: $!\n";
     print $content or die "Failed to write perldelta to stdout: $!\n";
 } else {
-    update_delta($content, $opt{force});
+    write_draft($content, $opt{force}, $version);
 }

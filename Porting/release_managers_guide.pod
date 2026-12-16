@@ -905,6 +905,12 @@ C<perl Porting/makedelta convert>. It moves the notes that no fragment
 has into fragments and regenerates the draft. Add C<--dry-run> to
 preview it.
 
+If F<patchlevel.h> and the draft's C<NAME> give different versions, pass
+the target release explicitly with C<--version 5.X.Y>. If this changes the
+version in the draft, the assembler updates the build rules for the
+versioned POD. Run C<make> to rebuild that copy. Review and commit the
+rule changes shown by C<git status> separately from the final perldelta.
+
 For a later RC or the final release following an RC, start with the edited
 F<pod/perldelta.pod> from the previous candidate. Use
 C<perl Porting/makedelta assemble --stdout> in place of the command above. Fold

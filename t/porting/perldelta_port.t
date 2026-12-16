@@ -259,6 +259,7 @@ for my $file_spec (qw(Porting/makedelta Porting/pod_lib.pl
         or die "Failed to copy '$root/$file_spec' to '$file_spec': $!\n";
 }
 
+write_or_die('pod/.gitignore', "/perl54512delta.pod\n");
 write_or_die('pod/perldelta/bug-fixes/existing.pod', "An existing fix.\n");
 write_or_die('pod/perldelta/documentation-updated/perlfunc.pod',
     "=head3 L<perlfunc>\n\nA perlfunc change.\n");
