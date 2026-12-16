@@ -307,4 +307,15 @@ tool_fails(qr/Expected '\Q$unnamed\E' to start with an =item NAME line/,
 
 chdir $root or die "Failed to enter '$root': $!\n";
 
+my $corelist_draft = "$scratch/corelist.pod";
+write_or_die($corelist_draft, $empty);
+
+tool_ok('CoreList updates an empty draft', 'Porting/corelist-perldelta.pl',
+    '--mode=update', '5.044000', '5.045005', $corelist_draft);
+
+my $with_modules = slurp_or_die($corelist_draft);
+like($with_modules, qr/=head2 Updated Modules and Pragmata\n\n=over 4\n\n=item \*/,
+    'CoreList adds a missing subsection');
+check_pod($with_modules, 'the CoreList update leaves valid POD');
+
 done_testing();
