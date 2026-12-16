@@ -183,17 +183,15 @@ within it actually exist that are externally linked to.
 
 =item perldelta
 
-The current perldelta pod is initialized from a template that contains
-placeholder text.  Some of this text is in the form of links that don't really
-exist.  Any such links that are listed in C<@perldelta_ignore_links> will not
-generate messages.  It is presumed that these links will be cleaned up when
-the perldelta is cleaned up for release since they should be marked with
-C<XXX>.
+The current perldelta pod may contain placeholder text.  Some of this text is
+in the form of links that don't really exist.  Any such links that are listed
+in C<@perldelta_ignore_links> will not generate messages.  It is presumed that
+these links will be cleaned up when the perldelta is cleaned up for release
+since they should be marked with C<XXX>.
 
 =item Porting/perldelta_template.pod
 
-This is not a pod, but a template for C<perldelta>.  Any errors introduced
-by it will show up when C<perldelta> is created from it.
+This is not a pod, but a template used by F<Porting/merge-deltas.pl>.
 
 =item cpan-upstream pods
 
@@ -353,8 +351,7 @@ sub canonicalize($) {
 # has many false positives; higher numbers give more messages.
 my $Warnings_Level = 200;
 
-# perldelta during construction may have place holder links.  N.B.  This
-# variable is referred to by name in release_managers_guide.pod
+# perldelta during construction may have place holder links.
 our @perldelta_ignore_links = ( "XXX", "perl5YYYdelta", "perldiag/message" );
 
 # To see if two pods with the same NAME are actually copies of the same pod,
