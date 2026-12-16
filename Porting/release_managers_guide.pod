@@ -514,6 +514,11 @@ If you decide any should be fixed, after that gets done, run
 to make sure those fixes were successful, and follow the directions in
 the output about regenerating the data base.
 
+The POD tests check the current perldelta and a preview assembled
+from pending fragments. If a failure names F<pod/.perldelta-draft.pod>,
+run C<perl Porting/makedelta assemble --stdout> to find the offending text in
+the preview, then fix its source fragment or template.
+
 =for checklist skip BLEAD-FINAL BLEAD-POINT RC
 
 =head3 Update perlgov
