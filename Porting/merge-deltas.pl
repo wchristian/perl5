@@ -239,6 +239,12 @@ sub development_archives ($tag_devel) {
 # MAIN PROGRAM
 
 sub main (@argv) {
+    if (@argv) {
+        my $usage = "Usage: perl Porting/merge-deltas.pl [--help]\n";
+        die $usage unless @argv == 1 && $argv[0] eq '--help';
+        print $usage;
+        return 0;
+    }
 
     # compute the version
     my ($version) = `git describe` =~ /\Av(5\.[0-9]+)/g;
