@@ -837,9 +837,18 @@ sub check_port_index ($restore_from) {
         . "Save or reconcile them before porting.\n" if $would_lose_edits;
 }
 
-sub port_notes ($request, $base, $types) {
+sub port_notes ($request, $base, $types, $amend) {
     my ($old_text, $new_text, $restore_from, $range, $operation) = port_source($request);
     check_port_index($restore_from) if defined $restore_from;
+
+    if ($amend) {
+        my ($single) = $range =~ /\A(.+)\^\.\.\1\z/;
+        die "--amend needs port REV, where REV is the commit at HEAD\n"
+            unless defined $single && defined $restore_from
+                && git_output('rev-parse', $single) eq git_output('rev-parse', 'HEAD');
+        die "--amend needs a checkout without other changes\n"
+            if length git_output('status', '--porcelain', '--untracked-files=no');
+    }
 
     my $template = template_slots($base);
     my ($old_notes, $old_residue) = delta_notes($old_text, $template, 1);
@@ -952,7 +961,11 @@ RECOVERY
         print "restored $delta_file_spec\n";
     }
 
-    if (@staged || defined $restore_from) {
+    if ($amend) {
+        system('git', 'commit', '--quiet', '--amend', '--no-edit') == 0
+            or die "Failed to amend the commit\n";
+        print "Amended the commit.\n";
+    } elsif (@staged || defined $restore_from) {
         print "The changes are staged. Review them with 'git diff --cached'.\n";
     }
 }
@@ -962,7 +975,7 @@ Usage: perl Porting/makedelta assemble [--stdout | --force] [--empty]
                              [--version X.Y.Z] [--previous X.Y.Z] [--earlier X.Y.Z]
        perl Porting/makedelta list [sections|templates|fragments]
        perl Porting/makedelta create SECTION[/NAME] [POD] [--title TITLE]
-       perl Porting/makedelta port [BRANCH | REV | REV..REV]
+       perl Porting/makedelta port [BRANCH | REV | REV..REV] [--amend]
 
 Assembles pod/perldelta.pod from the fragments under pod/perldelta/.
 Requires Perl 5.36 or later. With no command, show this usage.
@@ -1006,6 +1019,7 @@ them moved to fragments. This needs Git.
               or REV..REV for exactly those commits. The result is staged.
               Reports any text it could not port and leaves the draft in
               place. Fragments it has ported are staged.
+  --amend     With port REV for the commit at HEAD, amend that commit.
 USAGE
 
 my $action = @ARGV && $ARGV[0] !~ /^-/ ? shift @ARGV : 'help';
@@ -1013,7 +1027,7 @@ my %options = (
     assemble           => [qw(stdout empty force version=s previous=s earlier=s)],
     list               => [],
     create             => [qw(title=s)],
-    port               => [],
+    port               => [qw(amend)],
     help               => [],
 );
 die "Unknown makedelta command '$action'.\n\n$usage" unless exists $options{$action};
@@ -1071,7 +1085,7 @@ if ($action eq 'create') {
 }
 
 if ($action eq 'port') {
-    port_notes($argument // '', $base, \%types);
+    port_notes($argument // '', $base, \%types, $opt{amend});
     exit;
 }
 

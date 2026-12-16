@@ -86,7 +86,8 @@ if the rebase had no conflict. Draft edits can carry forward without a
 conflict. Review and commit any resulting changes.
 
 From a blead checkout you can instead port a whole branch with
-C<port BRANCH>, or a single commit or a range.
+C<port BRANCH>, or a single commit or a range. Use C<port HEAD --amend>
+to convert the commit at C<HEAD>.
 
 =head2 Style
 

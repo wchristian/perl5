@@ -372,6 +372,26 @@ like(tool_ok('ports a removal', 'port'),
 ok(!-e 'pod/perldelta/bug-fixes/existing.pod', 'the fragment has gone');
 git('reset', '-q', '--hard');
 
+# The commit at HEAD can be amended in place.
+edit_delta(sub { s/^An existing fix\.\n\n\K/=item *\n\nA fix to amend.\n\n/m or die });
+commit('A fix with a note written by hand');
+
+like(tool_ok('amends the commit', 'port', 'HEAD', '--amend'),
+    qr/^Amended the commit\.$/m, 'reports the amended commit');
+is(git('show', '--format=', '--name-only', 'HEAD'), 'pod/perldelta/bug-fixes/fix-amend.pod',
+    'the commit now adds a fragment and leaves the document alone');
+is(git('status', '--porcelain'), '', 'nothing is left to commit');
+
+edit_delta(sub { s/^An existing fix\.\n\n\K/=item *\n\nA note already moved by hand.\n\n/m or die });
+commit('A fix with a locally ported note');
+my $moved = 'pod/perldelta/bug-fixes/already-moved.pod';
+write_or_die($moved, "A note already moved by hand.\n");
+like(tool_ok('amends with a matching untracked fragment', 'port', 'HEAD', '--amend'),
+    qr/^present  \Q$moved\E$/m, 'uses the working copy of the fragment');
+is(git('show', '--format=', '--name-only', 'HEAD'), $moved,
+    'the matching fragment is part of the amended commit');
+is(git('status', '--porcelain'), '', 'the matching fragment is tracked');
+
 my $before_markup = git('rev-parse', 'HEAD');
 edit_delta(sub {
     s/^An existing fix\.\n\n/=begin html\n\nAn existing fix.\n\n=end html\n\n/m or die;
