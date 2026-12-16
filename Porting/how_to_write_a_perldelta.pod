@@ -22,16 +22,19 @@ C<perl Porting/makedelta>.
 
 =head2 Adding a fragment
 
-    cp pod/perldelta/bug-fixes/template.pod.in \
-        pod/perldelta/bug-fixes/12345-fix-regex.pod
+    perl Porting/makedelta list sections
+    perl Porting/makedelta create bug-fixes/12345-fix-regex
 
-Each section has a directory under F<pod/perldelta/>, and
-F<pod/perldelta/base.pod.in> shows which heading it belongs to. Copy the
-F<template.pod.in> of your section to a F<.pod> file next to it. Use a
-short fragment name with the issue or PR number if you have one.
+Pick a section by its heading and pass its name to C<create>. Use a short
+fragment name with the issue or PR number if you have one. Omit the name
+(C<create bug-fixes>) to have one generated. Bare C<create> lists the
+templates without writing a file.
 
-Open the copy and replace the placeholders. Keep the heading or named
-item that the templates of some sections start with, and fill it in.
+Open the printed path and replace the placeholders. You can also pass
+the body and, for sections that need a heading or named item, a title:
+
+    perl Porting/makedelta create platforms-changed/12345-fix-windows \
+        'The build now preserves the source drive.' --title Windows
 
 Preview the note in context with C<perl Porting/makedelta assemble
 --stdout>. Commit the fragment with your code. Leave

@@ -100,6 +100,19 @@ my @preview = ('Porting/makedelta', 'assemble', '--stdout', '--version', $releas
     ok(@types && !@missing, 'every perldelta section has a fragment template')
         or diag(@missing ? join("\n", map { "Missing $_" } @missing)
                          : 'No fragment sections found in pod/perldelta/base.pod.in');
+    my $templates = join '', map { "pod/perldelta/$_/template.pod.in\n" } sort @types;
+    is(tool_ok('lists starter templates by default', 'Porting/makedelta', 'list'),
+        $templates,
+        'lists starter paths in section order by name');
+    my $sections = tool_ok('lists the names and headings of fragment sections',
+        'Porting/makedelta', 'list', 'sections');
+    like($sections, qr/^bug-fixes\tSelected Bug Fixes$/m,
+        'maps a section name to its perldelta heading');
+    like($sections, qr/^diagnostics-new-warnings\tNew Warnings$/m,
+        'uses the diagnostic subsection heading');
+    is(tool_fails(qr/Choose a section:/, 'requires a section before creating a fragment',
+            'Porting/makedelta', 'create'),
+        $templates, 'bare create shows the same templates as list');
 }
 
 my $checkout_draft = tool_ok('renders the fragments in this checkout', @preview);
@@ -149,11 +162,52 @@ HEADER
 
 my $first = 'pod/perldelta/bug-fixes/first.pod';
 my $last = 'pod/perldelta/bug-fixes/last.pod';
+my $copy_from = 'pod/perldelta/bug-fixes/template.pod.in';
 my $previous_delta = 'pod/perl54511delta.pod';
 
 write_or_die($previous_delta,
     "This document describes differences between the 5.45.10 release and the 5.45.11 release.\n");
 
+write_or_die($copy_from, "XXX\n");
+{
+    my $path = 'pod/perldelta/bug-fixes/12345-example.pod';
+    my @new = ('Porting/makedelta', 'create', 'bug-fixes/12345-example');
+    is(tool_ok('creates a starter fragment', @new), "$path\n", 'prints its path');
+    is(slurp_or_die($path), "XXX\n", 'copies the template for further editing');
+    tool_fails(qr/Cannot create '\Q$path\E'/,
+        'refuses to overwrite a fragment', @new, 'Replacement.');
+    is(slurp_or_die($path), "XXX\n", 'leaves the existing fragment intact');
+    unlink $path or die $!;
+
+    tool_ok('creates a fragment with a body', @new, "A fix.\n\nMore detail.");
+    is(slurp_or_die($path), "A fix.\n\nMore detail.\n", 'fills in the POD body');
+    unlink $path or die $!;
+
+    my @create = ('Porting/makedelta', 'create', 'bug-fixes');
+    chomp(my $first_auto = tool_ok('creates a fragment without a name', @create));
+    chomp(my $second_auto = tool_ok('creates another unnamed fragment', @create));
+    like($first_auto, qr{\Apod/perldelta/bug-fixes/note-[a-z0-9]{12}\.pod\z},
+        'generates a filename in the requested section');
+    isnt($second_auto, $first_auto, 'two copies of the same starter have different paths');
+    is(slurp_or_die($first_auto), "XXX\n", 'the unnamed fragment starts with the placeholder');
+    chomp(my $with_body = tool_ok('creates an unnamed fragment with text', @create, 'A fix.'));
+    is(slurp_or_die($with_body), "A fix.\n", 'sets the body without needing a filename');
+    unlink $first_auto, $second_auto, $with_body or die $!;
+
+    my $platform = 'pod/perldelta/platforms-changed/example.pod';
+    my $template = 'pod/perldelta/platforms-changed/template.pod.in';
+    write_or_die($template, "=item XXX-some-platform\n\nXXX\n");
+    tool_ok('fills in the platform and body', 'Porting/makedelta',
+        'create', 'platforms-changed/example.pod', 'A platform fix.', '--title', 'Windows');
+    is(slurp_or_die($platform), "=item Windows\n\nA platform fix.\n",
+        'keeps the POD item directive from the template');
+    unlink $platform, $template or die $!;
+
+    tool_fails(qr/Use create SECTION or SECTION\/NAME/, 'rejects a name outside the section',
+        'Porting/makedelta', 'create', 'bug-fixes/../escape');
+    tool_fails(qr/Unknown fragment section 'typographical-error'/, 'rejects an unknown section',
+        'Porting/makedelta', 'create', 'typographical-error/example');
+}
 write_or_die($first, "First fix in {{DELTA_VERSION}}.\n");
 write_or_die($last, "Last fix.\n\nFollow-up details.\n");
 
@@ -232,6 +286,10 @@ unlike($empty, qr/Selected Bug Fixes|Updated Modules and Pragmata/,
 tool_ok('writes the current document', @makedelta, 'assemble', @version);
 is(slurp_or_die('pod/perldelta.pod'), $draft, 'in-place and stdout versions agree');
 
+my $files = tool_ok('lists the fragments', @makedelta, 'list', 'fragments');
+like($files, qr/\Q$first\E\r?\n\Q$last\E\r?\n/, 'lists the consumed fragment paths');
+unlike($files, qr/template/, 'lists only entries');
+
 # Mix line endings across the sources and the generated draft.
 for my $path ('pod/perldelta/base.pod.in', $previous_delta, $first, 'pod/perldelta.pod') {
     my $text = slurp_or_die($path);
@@ -266,11 +324,17 @@ tool_fails(qr/names 5\.45\.11\. Use --version/,
 is(tool_ok('previews the next draft before patchlevel.h catches up', @makedelta, 'assemble', '--stdout'),
     $draft, 'uses the version from the draft');
 
+my $pending = tool_ok('lists pending fragments while release versions differ',
+    @makedelta, 'list', 'fragments');
+is($pending, $files, 'listing does not depend on the target version');
+
 # Scratch files from editors and merges do not get in the way.
 write_or_die("$first.orig", "A merge leftover.\n");
 write_or_die("$first~", "An editor backup.\n");
 my $autosave = 'pod/perldelta/bug-fixes/#first.pod#';
 write_or_die($autosave, "An Emacs autosave.\n");
+is(tool_ok('ignores scratch files beside a fragment', @makedelta, 'list', 'fragments'),
+    $files, 'scratch files are not listed');
 is(tool_ok('renders a preview with an Emacs autosave present', @makedelta, 'assemble', '--stdout'),
     $draft, 'only saved fragments are assembled');
 for my $file_spec ("$first.orig", "$first~", $autosave) {
@@ -280,7 +344,7 @@ for my $file_spec ("$first.orig", "$first~", $autosave) {
 my $stray = 'pod/perldelta/bug-fixes/note.txt';
 write_or_die($stray, "A note with the wrong extension.\n");
 tool_fails(qr/Invalid perldelta fragment path '\Q$stray\E'/,
-    'rejects a note that would otherwise be left out', @makedelta, 'assemble', '--stdout', @version);
+    'rejects a note that would otherwise be left out', @makedelta, 'list', 'fragments');
 unlink $stray or die "Failed to unlink '$stray': $!\n";
 
 write_or_die($first, "\xEF\xBB\xBFFirst fix in {{DELTA_VERSION}}.\n");

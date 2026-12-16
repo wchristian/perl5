@@ -9,8 +9,8 @@ TODO: fill description here
 -------------------------------------------------------------------------------
 <!--
 Significant or noteworthy changes to Perl need a release note under
-pod/perldelta/. Copy the template.pod.in of the note's section to a new
-.pod file next to it,
+pod/perldelta/. Start one with `perl Porting/makedelta create SECTION/NAME`
+(Perl 5.36 or later; `perl Porting/makedelta list` shows the sections),
 fill it in, and include it in this pull request. Leave
 pod/perldelta.pod, which is assembled from those files, out of the pull
 request.

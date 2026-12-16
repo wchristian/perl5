@@ -752,14 +752,18 @@ Important platform-specific changes
 
 =back
 
-A release note belongs in a POD fragment under F<pod/perldelta/>. Copy
-the template of the note's section to start a fragment:
+A release note belongs in a POD fragment under F<pod/perldelta/>. List
+sections and start a fragment:
 
-    cp pod/perldelta/bug-fixes/template.pod.in \
-        pod/perldelta/bug-fixes/12345-regex-recompilation.pod
+    perl Porting/makedelta list
+    perl Porting/makedelta create bug-fixes/12345-regex-recompilation
 
-Open the copy, fill in the note, and commit the fragment with
+These commands need Perl 5.36 or later. If you have built this
+checkout, you can also run C<./perl -Ilib Porting/makedelta>.
+
+Open the printed path, fill in the note, and commit the fragment with
 your change. Leave the assembled F<pod/perldelta.pod> out of the PR.
+You can omit the filename and let C<create> generate one.
 
 See F<Porting/how_to_write_a_perldelta.pod> for draft refreshes.
 

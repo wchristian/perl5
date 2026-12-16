@@ -4,6 +4,7 @@ use Digest::SHA qw(sha256_hex);
 use File::Basename qw(dirname);
 use File::Find qw(find);
 use File::Temp qw(tempfile);
+use Fcntl qw(O_WRONLY O_CREAT O_EXCL);
 use Getopt::Long qw(GetOptions Configure);
 
 require './Porting/pod_lib.pl';
@@ -92,6 +93,57 @@ sub fragment_paths ($types) {
     }, $source_dir);
 
     return \%paths;
+}
+
+sub create_fragment ($types, $requested, $title, $text) {
+    my ($type, $name) = $requested =~ m{\A([\w-]+)(?:/([a-zA-Z0-9][a-zA-Z0-9._-]*))?\z};
+    die "Use create SECTION or SECTION/NAME. See list for the sections.\n"
+        unless defined $type;
+    die "Unknown fragment section '$type'. See list.\n"
+        unless exists $types->{$type};
+    if (defined $name) {
+        $name =~ s/\.pod\z//;
+        die "Fragment name '$name' must end with a letter, digit, hyphen or underscore.\n"
+            unless $name =~ /[a-zA-Z0-9_-]\z/;
+    }
+
+    my $directory = "$source_dir/$type";
+    my $template = "$directory/template.pod.in";
+    my $content = slurp_or_die($template);
+    if (defined $title) {
+        die "--title needs one line of text.\n" unless $title =~ /\S/ && $title !~ /[\r\n]/;
+        $content =~ s/\A(=(?:head[2-4]|item)\h+[^\n]*?)XXX(?:-some-platform)?/$1$title/
+            or die "'$type' does not have a heading or item title to fill.\n";
+    }
+    if (defined $text) {
+        $text =~ s/\r\n/\n/g;
+        $text =~ s/\n+\z//;
+        die "The fragment body must contain text.\n" unless $text =~ /\S/;
+        $content =~ s/^XXX\r?\n?\z/$text\n/m
+            or die "'$template' has no body placeholder.\n";
+    }
+
+    my ($out, $path);
+    if (defined $name) {
+        $path = "$directory/$name.pod";
+        sysopen $out, $path, O_WRONLY | O_CREAT | O_EXCL
+            or die "Cannot create '$path': $!\n";
+    } else {
+        # Two branches can start from the same empty template. Give each
+        # invocation its own name, independent of the text in the file.
+        # Lower case keeps the names distinct on case-insensitive filesystems.
+        my @chars = ('a' .. 'z', 0 .. 9);
+        for my $attempt (1 .. 100) {
+            $path = "$directory/note-"
+                . join('', map { $chars[rand @chars] } 1 .. 12) . '.pod';
+            last if sysopen $out, $path, O_WRONLY | O_CREAT | O_EXCL;
+            die "Cannot create '$path': $!\n" unless $!{EEXIST} && $attempt < 100;
+        }
+    }
+    binmode $out;
+    print {$out} $content or die "Failed to write '$path': $!\n";
+    close $out or die "Failed to close '$path': $!\n";
+    print "$path\n";
 }
 
 sub expand_variables ($text, $variables, $file_spec) {
@@ -288,11 +340,13 @@ sub unfilled_fragment ($entry) {
 my $usage = <<'USAGE';
 Usage: perl Porting/makedelta assemble [--stdout | --force] [--empty]
                              [--version X.Y.Z] [--previous X.Y.Z] [--earlier X.Y.Z]
+       perl Porting/makedelta list [sections|templates|fragments]
+       perl Porting/makedelta create SECTION[/NAME] [POD] [--title TITLE]
 
 Assembles pod/perldelta.pod from the fragments under pod/perldelta/.
 Requires Perl 5.36 or later. With no command, show this usage.
 
-To add a note, copy its section's template.pod.in to NAME.pod and fill it in.
+To add a note, run create SECTION/NAME and fill in the file it prints.
 Commit that file with your change, and leave pod/perldelta.pod alone.
 Use assemble --stdout to preview the result.
 {{DELTA_VERSION}} in a fragment expands to the target release.
@@ -301,6 +355,16 @@ Use assemble --stdout to preview the result.
               Uses the draft's version if available, or patchlevel.h.
               It can read an earlier delta to link to it. No build or Git
               history is needed.
+  list fragments  Print the fragment paths without rendering a draft.
+  list [templates]  Print the starter template paths.
+  list sections   Print the names accepted by create, with their headings.
+  create SECTION[/NAME] [POD]
+              Create a .pod fragment from that section's template.
+              With no section, list the templates and ask for a section.
+              Generate a unique filename if NAME is omitted.
+              With POD, fill the body. Other placeholders remain editable.
+  --title TITLE
+              Fill the starter's heading or item title, when it has one.
   --empty     Render the skeleton without fragments.
   --force     Replace pod/perldelta.pod even if it has been edited.
   --version   Set the target release.
@@ -312,6 +376,8 @@ USAGE
 my $action = @ARGV && $ARGV[0] !~ /^-/ ? shift @ARGV : 'help';
 my %options = (
     assemble           => [qw(stdout empty force version=s previous=s earlier=s)],
+    list               => [],
+    create             => [qw(title=s)],
     help               => [],
 );
 die "Unknown makedelta command '$action'.\n\n$usage" unless exists $options{$action};
@@ -323,7 +389,13 @@ if ($opt{help} || $action eq 'help') {
     print $usage;
     exit;
 }
+my $argument = shift @ARGV;
+my $body = $action eq 'create' ? shift @ARGV : undef;
 die $usage if @ARGV || ($opt{stdout} && $opt{force});
+$argument //= 'templates' if $action eq 'list';
+die $usage if $action eq 'list' && $argument !~ /\A(?:fragments|sections|templates)\z/;
+die $usage if defined $argument
+    && $action !~ /\A(?:list|create)\z/;
 
 # The template defines the categories contributors can use.
 my $base = slurp_or_die($template_file_spec);
@@ -341,7 +413,34 @@ while ($base =~ /^=head[1-4]\h+(.+?)\h*$|^=for perldelta ([\w-]+) (?:list|pod|he
     $types{$type} = $heading // '';
 }
 
+if ($action eq 'list' && $argument eq 'sections') {
+    print "$_\t$types{$_}\n" for sort keys %types;
+    exit;
+}
+
+my $need_section = $action eq 'create' && !defined $argument;
+if (($action eq 'list' && $argument eq 'templates') || $need_section) {
+    for my $type (sort keys %types) {
+        my $file = "$source_dir/$type/template.pod.in";
+        die "Missing perldelta template '$file'.\n" unless -f $file;
+        print "$file\n";
+    }
+    die "Choose a section: create SECTION[/NAME] [POD]\n" if $need_section;
+    exit;
+}
+
+if ($action eq 'create') {
+    create_fragment(\%types, $argument, $opt{title}, $body);
+    exit;
+}
+
 my $paths = $opt{empty} ? {} : fragment_paths(\%types);
+
+# Listing works across a release bump, before the draft and patchlevel agree.
+if ($action eq 'list') {
+    print "$_\n" for sort map { @$_ } values %$paths;
+    exit;
+}
 
 my $version = $opt{version} // default_version($opt{stdout} ? 1 : 0);
 die "Invalid perldelta version '$version'\n"
