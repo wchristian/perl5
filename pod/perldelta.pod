@@ -1,4 +1,4 @@
-=for comment makedelta 766df2e4ab98d50339696a0b58526e23ef4dff9785f5f73152882cf012399fbd
+=for comment makedelta ff7187f98ba3cdaa938e64cc6c7ffb7451f505473b9aefa45ae161e9504c3275
 
 =encoding utf8
 
@@ -208,8 +208,8 @@ compatibility.
 Perl contributors now add release notes as individual POD files under
 F<pod/perldelta/>. This reduces merge conflicts when several patches add
 notes to the same section. F<Porting/makedelta> assembles
-F<pod/perldelta.pod> from those files. See L<perlhack> for how to add a
-note.
+F<pod/perldelta.pod> from those files and can move direct edits to the
+draft into fragments. See L<perlhack> for how to add a note.
 
 =item *
 

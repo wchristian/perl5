@@ -892,8 +892,9 @@ final document.
 
 If the assembler reports edits in the development draft, use
 C<git log -p -- pod/perldelta.pod> to find any notes added directly
-to it. Move those notes into fragments by hand.
-Compare C<assemble --stdout> with the draft before
+to it. Move those notes into fragments with
+C<perl Porting/makedelta port COMMIT>, substituting the commit that
+added them. Compare C<assemble --stdout> with the draft before
 replacing it with C<assemble --force>. If you are carrying forward an
 edited release candidate, keep that POD and use the read-only preview
 as described below.

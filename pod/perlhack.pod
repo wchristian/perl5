@@ -765,7 +765,9 @@ Open the printed path, fill in the note, and commit the fragment with
 your change. Leave the assembled F<pod/perldelta.pod> out of the PR.
 You can omit the filename and let C<create> generate one.
 
-See F<Porting/how_to_write_a_perldelta.pod> for draft refreshes.
+For branches from before fragments, use C<perl Porting/makedelta port>.
+See F<Porting/how_to_write_a_perldelta.pod> for that and for draft
+refreshes.
 
 =head2 What makes for a good patch?
 

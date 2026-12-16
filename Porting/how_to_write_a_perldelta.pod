@@ -55,6 +55,20 @@ Check the diff and commit only F<pod/perldelta.pod> in a separate PR:
 
 The fragments stay in place for the next refresh and for the release.
 
+=head2 Updating a branch from before fragments
+
+A branch started before blead used fragments can still contain edits to the
+hand-maintained F<pod/perldelta.pod>. Fetch the remote you use for blead before
+rebasing or running C<port>. The tool prefers a tracked blead upstream,
+then the C<blead> ref from the C<perl5> or C<origin> remote.
+
+After rebasing an older branch, run C<perl Porting/makedelta port> even
+if the rebase had no conflict. Draft edits can carry forward without a
+conflict. Review and commit any resulting changes.
+
+From a blead checkout you can instead port a whole branch with
+C<port BRANCH>, or a single commit or a range.
+
 =head2 Style
 
 For examples of the entries in each section, see L<perl5300delta> and
