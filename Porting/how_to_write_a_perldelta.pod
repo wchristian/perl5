@@ -45,6 +45,35 @@ its fragment with it.
 Use C<{{DELTA_VERSION}}> in a fragment if the note needs the version
 of the release that ships it.
 
+=head3 If you edited pod/perldelta.pod
+
+If you changed F<pod/perldelta.pod> directly, out of habit or before
+you knew about fragments, move your edits into fragments:
+
+    perl Porting/makedelta import --dry-run
+    perl Porting/makedelta import
+
+Your edits can be committed or not. Import finds the draft you started
+from, writes your new, changed and removed notes to fragments, and puts
+F<pod/perldelta.pod> back as it was before your edits. It saves a copy
+of your edited draft in the Git directory first and prints where. If
+your edits were committed, import stages the fragment changes and the
+restored draft together.
+
+If import cannot tell where you started, name the commit before your
+first edit:
+
+    perl Porting/makedelta import --baseline HEAD~2
+
+Review and commit the imported changes. If import cannot match an edit
+to a fragment, it leaves the draft in place. Edit the named fragment
+directly, put the original text back in the draft, and run import again for
+the remaining edits.
+
+You can also pass a saved, unedited output of C<assemble --stdout> as
+C<--baseline FILE>. Normally Git holds the baseline and there is no
+file to save.
+
 =head2 Refreshing the draft
 
 On blead, run C<make delta> or C<perl Porting/makedelta assemble>.
@@ -54,6 +83,9 @@ Check the diff and commit only F<pod/perldelta.pod> in a separate PR:
     git diff -- pod/perldelta.pod
 
 The fragments stay in place for the next refresh and for the release.
+If assembly refuses because someone edited the draft directly, use
+L<import|/If you edited pod/perldelta.pod> to move those edits into
+fragments before refreshing it.
 
 =head2 Updating a branch from before fragments
 

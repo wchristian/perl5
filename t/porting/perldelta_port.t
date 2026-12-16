@@ -333,6 +333,299 @@ my $assembled = slurp_or_die('pod/perldelta.pod');
 
 my $converted = commit('Move the notes to fragments');
 
+# Edits to a draft saved in a file, compared with that file.
+{
+    my $delta = slurp_or_die('pod/perldelta.pod');
+    my $existing = 'pod/perldelta/bug-fixes/existing.pod';
+    my $added = 'pod/perldelta/bug-fixes/added-while-editing.pod';
+    my $pending = 'pod/perldelta/bug-fixes/pending-refresh.pod';
+
+    # The saved draft includes a fragment that the checked-in one lacks.
+    write_or_die($pending, "Present in the baseline but not yet in the checked-in draft.\n");
+    my $baseline = tool_ok('takes a baseline snapshot', 'assemble', '--stdout');
+    isnt($baseline, $delta, 'the assembled baseline is newer than the checked-in draft');
+    write_or_die('baseline.pod', $baseline);
+    write_or_die('pod/perldelta.pod', $baseline);
+
+    # Someone else adds a fragment while the draft is being edited.
+    write_or_die($added, "Added independently as a fragment.\n");
+
+
+    # --- A staged draft is left alone ---
+
+    edit_delta(sub {
+        s/An existing fix\./A corrected fix./ or die "missing draft note";
+    });
+    git('add', '--', 'pod/perldelta.pod');
+
+    tool_fails(qr/has staged changes or conflicts/,
+        'refuses a staged draft edit before changing any fragments',
+        'import', '--baseline', 'baseline.pod');
+    fragment_is($existing, "An existing fix.\n", 'the fragment was not changed');
+
+    git('restore', '--staged', '--', 'pod/perldelta.pod');
+
+
+    # --- A successful import ---
+
+    tool_ok('imports edits relative to the baseline', 'import', '--baseline', 'baseline.pod');
+
+    fragment_is($existing, "A corrected fix.\n", 'an edit keeps the original filename');
+    is(slurp_or_die('pod/perldelta.pod'), $delta, 'restores the checked-in draft');
+    is(git('status', '--porcelain', '--', 'pod/perldelta.pod'), '',
+        'leaves no draft change to include in a pull request');
+
+    my $preview = tool_ok('assembles the result after restoring the checked-in draft',
+        'assemble', '--stdout');
+    like($preview, qr/Added independently as a fragment\./,
+        'preserves an addition made while the draft was being edited');
+
+    tool_ok('retries the completed import', 'import', '--baseline', 'baseline.pod');
+
+
+    # --- Edits that no longer match their fragment ---
+
+    write_or_die('pod/perldelta.pod', $baseline);
+    edit_delta(sub {
+        s/An existing fix\./A different edit from the baseline./ or die "missing draft note";
+    });
+    my $edited = slurp_or_die('pod/perldelta.pod');
+    tool_fails(qr/Cannot identify an unchanged fragment.*An existing fix\./s,
+        'reports divergent edits before writing', 'import', '--baseline', 'baseline.pod');
+    fragment_is($existing, "A corrected fix.\n", 'does not overwrite a concurrent edit');
+    is(slurp_or_die('pod/perldelta.pod'), $edited, 'leaves the edited draft available');
+
+
+    # --- Drafts that did not start from the baseline, or cannot be placed ---
+
+    my $different_digest = '0' x 64;
+    edit_delta(sub {
+        s/\A=for comment makedelta \w+/=for comment makedelta $different_digest/
+            or die "missing draft marker";
+    });
+    tool_fails(qr/does not have the marker from 'baseline\.pod'/,
+        'requires the baseline for the specific edited snapshot',
+        'import', '--baseline', 'baseline.pod');
+
+    write_or_die('pod/perldelta.pod', $baseline);
+    edit_delta(sub {
+        s/^=back$/=back\nDo not discard this text./m or die "missing list end";
+    });
+    $edited = slurp_or_die('pod/perldelta.pod');
+    tool_fails(qr/Review before importing:.*Do not discard this text\./s,
+        'reports prose attached to a POD control line before restoring the draft',
+        'import', '--baseline', 'baseline.pod');
+    is(slurp_or_die('pod/perldelta.pod'), $edited, 'keeps the misplaced prose');
+
+
+    # --- A note whose fragment uses a template variable ---
+
+    write_or_die($existing, 'A fix in {{DELTA_VERSION}}.' . "\n");
+    $baseline = tool_ok('takes a snapshot with an expanded version', 'assemble', '--stdout');
+    write_or_die('baseline.pod', $baseline);
+    write_or_die('pod/perldelta.pod', $baseline);
+    edit_delta(sub {
+        s/A fix in 5\.45\.12\./A corrected fix in 5.45.12./ or die "missing versioned note";
+    });
+    tool_fails(qr/preserve its template variables/,
+        'directs the editor to the source of a versioned note',
+        'import', '--baseline', 'baseline.pod');
+    fragment_is($existing, 'A fix in {{DELTA_VERSION}}.' . "\n",
+        'preserves the unexpanded fragment');
+
+
+    # Put the fixture back for the later tests.
+    write_or_die($existing, "An existing fix.\n");
+    unlink $added, $pending, 'baseline.pod' or die $!;
+    write_or_die('pod/perldelta.pod', $delta);
+}
+
+# Someone who does not know about fragments edits the assembled draft, as
+# they did before. The marker line tells import where the edits started.
+{
+    my $delta = slurp_or_die('pod/perldelta.pod');
+    my $existing = 'pod/perldelta/bug-fixes/existing.pod';
+    git('checkout', '-q', '-b', 'habit-topic');
+
+    is(tool_ok('accepts an unedited draft', 'import'),
+        "'pod/perldelta.pod' has no edits to import.\n", 'has nothing to import');
+
+
+    # --- Uncommitted edits to the checked-in draft ---
+
+    edit_delta(sub { s/An existing fix\./An existing fix, edited in place./ or die });
+    my $edited = slurp_or_die('pod/perldelta.pod');
+
+    my $output = tool_ok('imports uncommitted edits to the checked-in draft', 'import');
+
+    like($output, qr/^Comparing with the draft in [0-9a-f]+\.$/m,
+        'finds the starting draft from its marker');
+    fragment_is($existing, "An existing fix, edited in place.\n", 'moves the edit to its fragment');
+    is(slurp_or_die('pod/perldelta.pod'), $delta, 'restores the checked-in draft');
+
+    # The edited draft survives, outside anything a commit or a clean reaches.
+    my ($saved) = $output =~ /^saved the edited draft as (.+)$/m;
+    ok(defined $saved && -f $saved && slurp_or_die($saved) eq $edited,
+        'keeps a copy of the edited draft');
+    is(git('status', '--porcelain', '--untracked-files=all'), ' M ' . $existing,
+        'keeps the copy out of the working tree');
+
+    git('checkout', '-q', '--', $existing);
+
+
+    # --- Edits that went in with a commit before anyone noticed ---
+
+    my $start = git('rev-parse', 'HEAD');
+    edit_delta(sub { s/An existing fix\./An existing fix, committed./ or die });
+    commit('A change that also edits the draft');
+
+    $output = tool_ok('imports edits that were committed', 'import');
+
+    like($output, qr{^restored pod/perldelta\.pod from [0-9a-f]+ and staged it$}m,
+        'restores the draft from before the edits');
+    fragment_is($existing, "An existing fix, committed.\n", 'moves the committed edit');
+    is(slurp_or_die('pod/perldelta.pod'), $delta, 'puts back the unedited draft');
+    is(git('diff', '--cached', '--name-only'), "pod/perldelta.pod\n$existing",
+        'stages the restored draft and fragment together');
+
+    commit('Move the note to its fragment');
+    is(git('diff', '--name-only', $start, 'HEAD', '--', 'pod/perldelta.pod'), '',
+        'the branch no longer changes the draft');
+
+    my $after_edit = git('rev-parse', 'HEAD');
+    edit_delta(sub {
+        s/An existing fix\.\n\n/An existing fix.\n\n=item *\n\nA new review note.\n\n/
+            or die "missing draft note";
+    });
+    commit('Add a new note directly to the draft');
+    $output = tool_ok('imports a new note that was committed', 'import');
+    my ($added_path) = $output =~ /^added (pod\/perldelta\/bug-fixes\/[^\n]+)$/m;
+    is(git('diff', '--cached', '--name-only'),
+        "pod/perldelta.pod\n$added_path", 'stages the new fragment with the draft restoration');
+    git('reset', '-q', '--hard', $after_edit);
+    git('clean', '-q', '-fd', '--', 'pod/perldelta');
+
+
+    # --- A fragment that changed after the draft was assembled ---
+
+    # The draft now predates the fragment. An edit to the old text cannot
+    # be matched with the fragment, so nothing is written.
+    edit_delta(sub { s/An existing fix\./An existing fix, again./ or die });
+    $edited = slurp_or_die('pod/perldelta.pod');
+
+    tool_fails(qr/Cannot identify an unchanged fragment/,
+        'refuses an edit to a note whose fragment changed since the draft was assembled',
+        'import');
+
+    fragment_is($existing, "An existing fix, committed.\n", 'leaves the newer fragment alone');
+    is(slurp_or_die('pod/perldelta.pod'), $edited, 'leaves the edited draft in place');
+
+    git('checkout', '-q', '--', 'pod/perldelta.pod');
+
+
+    # --- A named starting commit ---
+
+    edit_delta(sub { s/A Windows change\./A Windows change, edited./ or die });
+    commit('First edit');
+    edit_delta(sub { s/^A perlfunc change\./A perlfunc change, edited./m or die });
+    commit('Second edit');
+
+    tool_ok('imports edits since a named commit', 'import', '--baseline', 'HEAD~2');
+
+    fragment_is('pod/perldelta/platforms-changed/windows.pod',
+        "=item Windows\n\nA Windows change, edited.\n", 'imports the first edit');
+    fragment_is('pod/perldelta/documentation-updated/perlfunc.pod',
+        "=head3 L<perlfunc>\n\nA perlfunc change, edited.\n", 'imports the second edit');
+    is(slurp_or_die('pod/perldelta.pod'), $delta, 'restores the draft of the named commit');
+
+    commit('Move the edits to fragments');
+
+
+    # --- A draft refreshed in place, then edited ---
+
+    write_or_die('pod/perldelta/bug-fixes/later.pod', "A later fix.\n");
+    commit('Add a later fragment');
+    tool_ok('refreshes the draft in place', 'assemble');
+    edit_delta(sub { s/A later fix\./A later fix, edited./ or die });
+
+    tool_ok('imports edits to a draft refreshed in place', 'import');
+
+    fragment_is('pod/perldelta/bug-fixes/later.pod', "A later fix, edited.\n",
+        'imports the edit to the refreshed draft');
+    is(slurp_or_die('pod/perldelta.pod'), $delta, 'restores the committed draft, not the refresh');
+
+
+    # --- Drafts that import cannot place, and convert refuses ---
+
+    edit_delta(sub {
+        s/\A=for comment makedelta \w+\n\n// or die "missing draft marker";
+        s/A perlfunc change\./A perlfunc change without a marker./ or die;
+    });
+    tool_fails(qr/no makedelta marker line.*--baseline REV/s,
+        'asks for the starting commit when the marker is gone', 'import');
+    tool_fails(qr/assembled draft with edits/,
+        'convert refuses a draft whose marker was removed', 'convert');
+
+    edit_delta(sub {
+        s/A perlfunc change without a marker\./A perlfunc change./ or die;
+        s/An existing fix\./An existing fix.\n\n=item *\n\nA new note without a marker./ or die;
+    });
+    tool_ok('imports a markerless edit against a named commit', 'import', '--baseline', 'HEAD');
+    is(slurp_or_die('pod/perldelta.pod'), $delta, 'puts back the draft after importing without a marker');
+    my $preview = tool_ok('assembles the recovered note', 'assemble', '--stdout');
+    like($preview, qr/A new note without a marker\./, 'preserves the markerless addition');
+
+    edit_delta(sub { s/A perlfunc change\./A converted change./ or die });
+    tool_fails(qr/assembled draft with edits.*makedelta import/s,
+        'convert refuses an edited assembled draft', 'convert');
+
+
+    # Leave blead as the later tests expect it.
+    git('checkout', '-q', '-f', 'blead');
+    git('clean', '-q', '-fd', '--', 'pod/perldelta');
+    git('branch', '-q', '-D', 'habit-topic');
+}
+
+{
+    my $delta = slurp_or_die('pod/perldelta.pod');
+    edit_delta(sub {
+        s/An existing fix\./An existing fix.\n\n=item *\n\nXXX An unfinished fix./
+            or die "missing draft note";
+    });
+    my $report = tool_fails(qr/Review before importing:.*XXX An unfinished fix\./s,
+        'reports a fragment the assembler would reject', 'import', '--dry-run');
+    unlike($report, qr/^add /m, 'does not propose the unfinished fragment');
+    write_or_die('pod/perldelta.pod', $delta);
+
+    edit_delta(sub {
+        s/=head1 Reporting Bugs/=head1 Security\n\n=head2 Heading without a body\n\n=head1 Reporting Bugs/
+            or die "missing Reporting Bugs heading";
+    });
+    my $edited = slurp_or_die('pod/perldelta.pod');
+    tool_fails(qr/Review before importing:.*Heading without a body/s,
+        'reports an empty heading before rewriting the draft', 'import');
+    is(slurp_or_die('pod/perldelta.pod'), $edited, 'keeps the unplaced heading in the draft');
+    write_or_die('pod/perldelta.pod', $delta);
+
+    edit_delta(sub {
+        s/=head3 L<perlfunc>/=head3 L<perlvar>\n\n=head3 L<perlfunc>/
+            or die "missing perlfunc group";
+    });
+    tool_fails(qr/Review before importing:.*=head3 L<perlvar>/s,
+        'reports an empty heading for a group of bullets', 'import');
+    write_or_die('pod/perldelta.pod', $delta);
+
+    edit_delta(sub {
+        s/An existing fix\./A reworded fix.\n\n=item *\n\nAn unrelated new fix./
+            or die "missing draft note";
+    });
+    $edited = slurp_or_die('pod/perldelta.pod');
+    $report = tool_fails(qr/Cannot pair changed bug-fixes notes.*Edit the affected fragments directly/s,
+        'explains how to separate an ambiguous edit from a new note', 'import', '--dry-run');
+    unlike($report, qr/^(?:add|replace|remove) /m, 'does not print an invalid plan');
+    is(slurp_or_die('pod/perldelta.pod'), $edited, 'leaves both draft edits available');
+    write_or_die('pod/perldelta.pod', $delta);
+}
 # From a checkout of blead, a branch name ports what that branch added.
 my $ported = tool_ok('ports the notes of an older branch', 'port', 'old-topic');
 

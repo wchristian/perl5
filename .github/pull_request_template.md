@@ -13,7 +13,8 @@ pod/perldelta/. Start one with `perl Porting/makedelta create SECTION/NAME`
 (Perl 5.36 or later; `perl Porting/makedelta list` shows the sections),
 fill it in, and include it in this pull request. Leave
 pod/perldelta.pod, which is assembled from those files, out of the pull
-request.
+request. If you edited it anyway, `perl Porting/makedelta import` moves
+your edits into fragments and restores it.
 See "Updating perldelta" in pod/perlhack.pod.
 
 Consider if the changes in this pull request are worthy of a perldelta

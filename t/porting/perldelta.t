@@ -134,7 +134,7 @@ check_pod($checkout_draft, 'the assembled checkout fragments are valid POD');
         && sha256_hex($delta) eq $1;
 
     ok($released || $generated, 'pod/perldelta.pod has not been edited by hand')
-        or diag("Move direct draft edits to fragments under pod/perldelta/. See perlhack.");
+        or diag("Use 'perl Porting/makedelta import' to move direct draft edits to fragments. See perlhack.");
 }
 
 # Windows make invokes the assembler from win32/.
