@@ -269,6 +269,68 @@ unlink 'pod/perldelta.pod' or die "Failed to unlink 'pod/perldelta.pod': $!\n";
 tool_ok('assembles the converted document', 'assemble');
 my $assembled = slurp_or_die('pod/perldelta.pod');
 
+{
+    my $delta = slurp_or_die('pod/perldelta.pod');
+    my $fragment_only = 'pod/perldelta/bug-fixes/arbitrary-name.pod';
+    my $duplicate = 'pod/perldelta/bug-fixes/another-name.pod';
+    write_or_die($fragment_only, "A fix added only as a fragment.\n");
+    write_or_die($duplicate, "A fix added only\nas a fragment.\n");
+    edit_delta(sub {
+        s/\A=for comment makedelta \w+\n\n// or die "missing draft marker";
+        s/An existing fix\./An existing\nfix.\n\n=item *\n\nA fix added only to the draft./
+            or die "missing draft note";
+    });
+    my $edited = slurp_or_die('pod/perldelta.pod');
+    my $report = tool_ok('previews the union of draft and fragments', 'convert', '--dry-run');
+    like($report, qr/^duplicate .*arbitrary-name\.pod \(same as .*another-name\.pod\)$/m,
+        'reports duplicates even when filenames and prose wrapping differ');
+    my ($added) = $report =~ /^add (.+\.pod)$/m;
+    ok(defined($added), 'suggests a path for the draft-only note');
+    my @additions = $report =~ /^add /mg;
+    is(scalar @additions, 1, 'does not import the rewrapped existing note');
+    is(slurp_or_die('pod/perldelta.pod'), $edited, 'preview leaves the draft alone');
+    ok(defined($added) && !-e $added, 'preview leaves the fragment directory alone');
+    is(tool_ok('previews the same inputs again', 'convert', '--dry-run'), $report,
+        'suggests the same filename on repeat');
+
+    tool_ok('imports the union without a confirmation step', 'convert');
+    ok(-f $duplicate && !-e $fragment_only, 'keeps one of the arbitrary filenames');
+    fragment_is($added, "A fix added only to the draft.\n", 'writes the draft-only note');
+    my $assembled = slurp_or_die('pod/perldelta.pod');
+    like($assembled, qr/A fix added only\s+as a fragment\./, 'contains the fragment-only note');
+    like($assembled, qr/A fix added only to the draft\./, 'contains the draft-only note');
+    is(tool_ok('previews the regenerated union', 'convert', '--dry-run'),
+        "No new fragments.\n", 'reassembly does not produce further additions');
+    is(tool_ok('reimports the regenerated union', 'convert'),
+        "No new fragments.\n", 'a second import has no changes');
+    is(slurp_or_die('pod/perldelta.pod'), $assembled, 'the draft is unchanged');
+
+    unlink $duplicate, $added or die $!;
+    write_or_die('pod/perldelta.pod', $delta);
+}
+
+{
+    my $delta = slurp_or_die('pod/perldelta.pod');
+    edit_delta(sub {
+        s/\A=for comment makedelta \w+\n\n// or die "missing draft marker";
+        s/A Windows change\./An earlier Windows change.\n\nA Windows change.\n\nAnother Windows change./
+            or die "missing platform note";
+    });
+    my $report = tool_ok('previews an addition under a shared heading', 'convert', '--dry-run');
+    like($report, qr/=item Windows\n\nAn earlier Windows change\./,
+        'proposes the text before the existing body on its own');
+    like($report, qr/=item Windows\n\nAnother Windows change\./,
+        'proposes the text after the existing body on its own');
+    unlike($report, qr/^A Windows change\./m, 'does not copy the existing body');
+    edit_delta(sub {
+        s/A Windows change\./An edited Windows change./
+            or die "missing platform note";
+    });
+    tool_fails(qr/Review before importing:.*An edited Windows change\./s,
+        'reports a changed shared heading for review', 'convert', '--dry-run');
+    write_or_die('pod/perldelta.pod', $delta);
+}
+
 my $converted = commit('Move the notes to fragments');
 
 # From a checkout of blead, a branch name ports what that branch added.

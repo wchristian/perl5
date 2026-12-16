@@ -216,7 +216,7 @@ sub note_paragraphs ($text, $include_markup = 0) {
 #   items        an "=item NAME" from the fragment, followed by its text
 #
 # Fragments that give the same heading or item name share it.
-sub render_entries ($paths, $style, $level, $version) {
+sub render_entries ($paths, $style, $level, $version, $proposed) {
     my @entries;
     my @titles_in_order;
     my %bodies_by_title;
@@ -227,7 +227,8 @@ sub render_entries ($paths, $style, $level, $version) {
                  : undef;
 
     for my $file_spec (sort @$paths) {
-        my $entry = fragment_text($file_spec);
+        my $entry = exists $proposed->{$file_spec}
+            ? clean_fragment($proposed->{$file_spec}) : fragment_text($file_spec);
         die "Empty perldelta fragment '$file_spec'\n" unless length $entry;
         die "Unfilled perldelta fragment '$file_spec'\n"
             if unfilled_fragment($entry);
@@ -283,7 +284,7 @@ sub render_entries ($paths, $style, $level, $version) {
     return join "\n\n", '=over 4', (map { "=item *\n\n$_" } @entries), '=back';
 }
 
-sub render_section ($section, $paths, $version) {
+sub render_section ($section, $paths, $version, $proposed) {
     my ($heading, $body) = split /\n/, $section, 2;
     $body //= '';
     my ($level) = $heading =~ /^=head([1-3]) /;
@@ -295,13 +296,13 @@ sub render_section ($section, $paths, $version) {
         ($body, @children) = split /(?=^=head$child_level )/m, $body;
         $body //= '';
     }
-    my @subsections = map { render_section($_, $paths, $version) } @children;
+    my @subsections = map { render_section($_, $paths, $version, $proposed) } @children;
 
     # Each template slot names a category and the format for its entries.
     my $optional = $body =~ s/^=for perldelta optional\h*\n//m;
     my $has_entries;
     my $has_slot = $body =~ s{^=for perldelta ([\w-]+) (list|pod|headed-list|headed|items)\h*\n}{
-        my $entries = render_entries($paths->{$1} // [], $2, $level, $version);
+        my $entries = render_entries($paths->{$1} // [], $2, $level, $version, $proposed);
         $has_entries = 1 if length $entries;
         $entries;
     }gme;
@@ -315,7 +316,7 @@ sub render_section ($section, $paths, $version) {
     return $heading, (length $body ? $body : ()), @subsections;
 }
 
-sub render_delta ($base, $paths, $version, $previous, $earlier) {
+sub render_delta ($base, $paths, $version, $previous, $earlier, $proposed = {}) {
     my %variables = (
         DELTA_VERSION => $version,
         PREVIOUS_VERSION => $previous,
@@ -326,7 +327,7 @@ sub render_delta ($base, $paths, $version, $previous, $earlier) {
     my ($preamble, @sections) = split /(?=^=head1 )/m, $base;
     $preamble =~ s/\s+\z//;
     return join("\n\n", $preamble,
-        map { render_section($_, $paths, $version) } @sections) . "\n";
+        map { render_section($_, $paths, $version, $proposed) } @sections) . "\n";
 }
 
 # Protect a draft once the release manager starts editing it.
@@ -445,9 +446,229 @@ sub unfilled_fragment ($entry) {
         || $entry =~ /^=(?:head[1-4]|item) .*\bXXX\b/m;
 }
 
+sub import_paragraph_key ($paragraph) {
+    # A wrap in prose need not make a new fragment. Keep the contents of
+    # verbatim paragraphs and POD directives, including raw target blocks.
+    unless ($paragraph =~ /\A[=\h]/) {
+        $paragraph =~ s/\h*\n\h*/ /g;
+        $paragraph = link_issues($paragraph);
+    }
+    return $paragraph;
+}
+
 sub legacy_placeholder ($paragraph) {
     return $paragraph =~
         /\AL<XXX> has been upgraded from version A\.xx to B\.yy\.\z/;
+}
+
+sub import_delta ($file, $base, $types, $write) {
+    my $text = slurp_or_die($file);
+    my ($previous, $version) = $text =~
+        /This document describes differences between the ([\d.]+) release and the\s+([\d.]+)\s+release\./;
+    die "Cannot determine the release and comparison versions in '$file'.\n"
+        unless defined $version && $version =~ /\A\d+\.\d+\.\d+\z/
+            && $previous =~ /\A\d+\.\d+\.\d+\z/;
+    my ($earlier) = $text =~ /If you are upgrading from an earlier release such as ([\d.]+)/;
+
+    my $template = template_slots(expand_variables($base, {
+        DELTA_VERSION => $version,
+        PREVIOUS_VERSION => $previous,
+        UPGRADE => upgrade_paragraph($previous, $earlier),
+    }, $template_file_spec));
+    my ($notes, $residue) = delta_notes($text, $template, 1);
+    my $skeleton = render_delta($base, {}, $version, $previous, $earlier);
+    my (undef, $expected) = delta_notes($skeleton, $template);
+    my $legacy = slurp_or_die('Porting/perldelta_template.pod');
+    $legacy =~ s{(Porting/acknowledgements\.pl v)\d+\.\d+\.\d+(?=\.\.HEAD)}
+                {${1}$previous};
+    my (undef, $legacy_residue) = delta_notes($legacy, $template);
+    my %boilerplate = map { import_paragraph_key($_) => 1 } @$expected, @$legacy_residue;
+    my @unplaced = grep { !$boilerplate{import_paragraph_key($_)} } @$residue;
+
+    my $paths = fragment_paths($types);
+    my (%planned, %duplicate, %original, @duplicate_reports);
+    for my $type (sort keys %{{ %$paths, %$notes }}) {
+        my (%known, %by_heading);
+        for my $path (sort @{$paths->{$type} // []}) {
+            $original{$path} = slurp_or_die($path);
+            my $body = expand_variables(clean_fragment($original{$path}),
+                { DELTA_VERSION => $version }, $path);
+            my @paragraphs = pod_paragraphs($body);
+            my $heading = @paragraphs && $paragraphs[0] =~ /\A=(?:head[2-4]|item)\b/
+                ? shift @paragraphs : '';
+            my @keys = map { import_paragraph_key($_) } @paragraphs;
+            my $key = join "\n\n", $heading, @keys;
+            if (exists $known{$key}) {
+                if (join("\n\n", map { import_paragraph_key($_) }
+                        pod_paragraphs($original{$path})) ne
+                    join("\n\n", map { import_paragraph_key($_) }
+                        pod_paragraphs($original{$known{$key}}))) {
+                    push @unplaced, "'$path' and '$known{$key}' render alike but have different source text.";
+                    next;
+                }
+                push @duplicate_reports, "duplicate $path (same as $known{$key})";
+                $duplicate{$path} = 1;
+                next;
+            }
+            $known{$key} = $path;
+            push @{$by_heading{$heading}}, \@keys if @keys;
+        }
+
+        for my $parsed (@{$notes->{$type} // []}) {
+            my @body = @{$parsed->{paragraphs}};
+            my $note = { %$parsed, paragraphs => [@body] };
+            my @keys = map { import_paragraph_key($_) } @body;
+            my $key = join "\n\n", $note->{key}, @keys;
+            next if exists $known{$key};
+
+            my @new_notes = ($note);
+            if ($note->{style} =~ /\A(?:items|headed|pod)\z/
+                    && $by_heading{$note->{key}}) {
+                # The renderer can give several fragments one heading.
+                # Match complete bodies in order, never individual words.
+                my @candidates = sort { @$b <=> @$a } @{$by_heading{$note->{key}}};
+                my $matched = 0;
+                my @runs = ([]);
+                while (@keys) {
+                    my ($match) = grep {
+                        @$_ <= @keys
+                            && join("\n\n", @$_) eq join("\n\n", @keys[0 .. $#$_])
+                    } @candidates;
+                    if ($match) {
+                        splice @keys, 0, scalar @$match;
+                        splice @body, 0, scalar @$match;
+                        $matched = 1;
+                        push @runs, [] if @{$runs[-1]};
+                    } else {
+                        shift @keys;
+                        push @{$runs[-1]}, shift @body;
+                    }
+                }
+                if (!$matched) {
+                    push @unplaced, entry_text($note);
+                    next;
+                }
+                @new_notes = map { { %$note, paragraphs => $_ } } grep { @$_ } @runs;
+            }
+
+            for my $new (@new_notes) {
+                my $text = entry_text($new);
+                if (unfilled_fragment($text)) {
+                    push @unplaced, $text;
+                    next;
+                }
+                my $key = join "\n\n", $new->{key},
+                    map { import_paragraph_key($_) } @{$new->{paragraphs}};
+                next if exists $known{$key};
+
+                my $name = fragment_name($new, undef);
+                my $path = "$source_dir/$type/$name.pod";
+                for (my $copy = 2; -e $path || -l $path || $planned{$path}; $copy++) {
+                    $path = "$source_dir/$type/$name-$copy.pod";
+                }
+                push @{$paths->{$type}}, $path;
+                $known{$key} = $path;
+                $planned{$path} = "$text\n";
+            }
+        }
+    }
+
+    die join("\n\n", "Review before importing:", @unplaced) . "\n" if @unplaced;
+    for my $files (values %$paths) {
+        @$files = grep { !$duplicate{$_} } @$files;
+    }
+
+    my $draft = render_delta($base, $paths, $version, $previous, $earlier, \%planned);
+    my ($assembled) = delta_notes($draft, $template);
+    verify_import($paths, \%planned, $assembled, $version);
+
+    print "$_\n" for @duplicate_reports;
+    if (!$write) {
+        for my $path (sort keys %planned) {
+            print((-e $path ? 'replace' : 'add'), " $path\n\n$planned{$path}\n");
+        }
+    }
+    if ($write) {
+        my $content = '=for comment makedelta ' . sha256_hex($draft) . "\n\n" . $draft;
+        my $before = slurp_or_die($delta_file_spec);
+        die "'$delta_file_spec' changed during import. Run it again.\n"
+            if $file eq $delta_file_spec && $before ne $text;
+        for my $path (sort keys %original) {
+            die "'$path' changed during import. Run it again.\n"
+                if !-f $path || slurp_or_die($path) ne $original{$path};
+        }
+        for my $path (sort keys %planned) {
+            die "'$path' appeared during import. Run it again.\n"
+                if !exists $original{$path} && (-e $path || -l $path);
+        }
+        for my $path (sort keys %planned) {
+            make_path(dirname($path));
+            my $existing = -f $path;
+            replace_file($path, $planned{$path});
+            print($existing ? "replaced $path\n" : "added $path\n");
+        }
+        # Write the draft last, so a failed fragment write leaves the input
+        # available and the next import can pick up what was already written.
+        for my $path (sort keys %duplicate) {
+            unlink $path or die "Failed to remove duplicate '$path': $!\n";
+            print "removed duplicate $path\n";
+        }
+        if ($before ne $content) {
+            replace_file($delta_file_spec, $content);
+        }
+    }
+    print "No new fragments.\n" unless %planned;
+    return 0;
+}
+
+sub verify_import ($paths, $planned, $assembled, $version) {
+    my @missing = missing_fragment_notes($paths, $planned, $assembled, $version);
+    die "Reassembly did not preserve '$missing[0]'. No files were written.\n"
+        if @missing;
+}
+
+sub missing_fragment_notes ($paths, $planned, $assembled, $version) {
+    my @missing;
+    for my $type (sort keys %$paths) {
+        my @notes = @{$assembled->{$type} // []};
+        my @entries = map {
+            [$_->{key}, $_->{style}, [map { import_paragraph_key($_) } @{$_->{paragraphs}}]]
+        } @notes;
+        my @fragments;
+        for my $path (@{$paths->{$type}}) {
+            my $text = $planned->{$path} // fragment_text($path);
+            $text = expand_variables($text, { DELTA_VERSION => $version }, $path);
+            my @parts = map { import_paragraph_key($_) } pod_paragraphs($text);
+            my $title = @parts && $parts[0] =~ /\A=(?:head[2-4]|item)\b/
+                ? shift @parts : '';
+            push @fragments, [$path, $title, \@parts];
+        }
+
+        # A bullet represents one complete fragment. Grouped bodies may
+        # contain several fragments. Match the longest bodies first and
+        # reserve each matched occurrence for just one fragment.
+        FRAGMENT: for my $fragment (sort {
+            @{$b->[2]} <=> @{$a->[2]} || $a->[0] cmp $b->[0]
+        } @fragments) {
+            my ($path, $title, $parts) = @$fragment;
+            my $body = join "\n\n", @$parts;
+            for my $entry (@entries) {
+                my ($key, $style, $paragraphs) = @$entry;
+                next if $key ne $title || !@$parts;
+                my $last = @$paragraphs - @$parts;
+                next if $last < 0 || ($last && $style =~ /\A(?:list|headed-list)\z/);
+                for my $first (0 .. $last) {
+                    my @match = @$paragraphs[$first .. $first + $#$parts];
+                    next if grep { !defined } @match;
+                    next if join("\n\n", @match) ne $body;
+                    splice @$paragraphs, $first, scalar @$parts, (undef) x @$parts;
+                    next FRAGMENT;
+                }
+            }
+            push @missing, $path;
+        }
+    }
+    return @missing;
 }
 
 # Find the slot of each section in the template, keyed by the titles that
@@ -975,6 +1196,7 @@ Usage: perl Porting/makedelta assemble [--stdout | --force] [--empty]
                              [--version X.Y.Z] [--previous X.Y.Z] [--earlier X.Y.Z]
        perl Porting/makedelta list [sections|templates|fragments]
        perl Porting/makedelta create SECTION[/NAME] [POD] [--title TITLE]
+       perl Porting/makedelta convert [--dry-run [FILE]]
        perl Porting/makedelta port [BRANCH | REV | REV..REV] [--amend]
 
 Assembles pod/perldelta.pod from the fragments under pod/perldelta/.
@@ -1020,6 +1242,14 @@ them moved to fragments. This needs Git.
               Reports any text it could not port and leaves the draft in
               place. Fragments it has ported are staged.
   --amend     With port REV for the commit at HEAD, amend that commit.
+
+  convert     Turn a complete, hand-maintained pod/perldelta.pod into
+              fragments when a branch adopts them. Adds the notes that no
+              fragment has, removes duplicate fragments and regenerates the
+              draft.
+  --dry-run [FILE]
+              Show new fragments and duplicates for pod/perldelta.pod or
+              FILE, relative to the checkout root. Writes no files.
 USAGE
 
 my $action = @ARGV && $ARGV[0] !~ /^-/ ? shift @ARGV : 'help';
@@ -1027,6 +1257,7 @@ my %options = (
     assemble           => [qw(stdout empty force version=s previous=s earlier=s)],
     list               => [],
     create             => [qw(title=s)],
+    convert            => [qw(dry-run)],
     port               => [qw(amend)],
     help               => [],
 );
@@ -1045,7 +1276,8 @@ die $usage if @ARGV || ($opt{stdout} && $opt{force});
 $argument //= 'templates' if $action eq 'list';
 die $usage if $action eq 'list' && $argument !~ /\A(?:fragments|sections|templates)\z/;
 die $usage if defined $argument
-    && $action !~ /\A(?:list|create|port)\z/;
+    && $action !~ /\A(?:list|create|port)\z/
+    && !($action eq 'convert' && $opt{'dry-run'});
 
 # The template defines the categories contributors can use.
 my $base = slurp_or_die($template_file_spec);
@@ -1087,6 +1319,11 @@ if ($action eq 'create') {
 if ($action eq 'port') {
     port_notes($argument // '', $base, \%types, $opt{amend});
     exit;
+}
+
+if ($action eq 'convert') {
+    exit import_delta($argument // $delta_file_spec, $base, \%types,
+        !$opt{'dry-run'});
 }
 
 my $paths = $opt{empty} ? {} : fragment_paths(\%types);

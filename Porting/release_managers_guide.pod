@@ -899,6 +899,12 @@ replacing it with C<assemble --force>. If you are carrying forward an
 edited release candidate, keep that POD and use the read-only preview
 as described below.
 
+A branch whose F<pod/perldelta.pod> is still maintained by hand, such
+as an older maint branch, adopts fragments with
+C<perl Porting/makedelta convert>. It moves the notes that no fragment
+has into fragments and regenerates the draft. Add C<--dry-run> to
+preview it.
+
 For a later RC or the final release following an RC, start with the edited
 F<pod/perldelta.pod> from the previous candidate. Use
 C<perl Porting/makedelta assemble --stdout> in place of the command above. Fold
