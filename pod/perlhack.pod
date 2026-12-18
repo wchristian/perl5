@@ -752,10 +752,16 @@ Important platform-specific changes
 
 =back
 
-Please make sure you add the perldelta entry to the right section
-within F<pod/perldelta.pod>.  More information on how to write good
-perldelta entries is available in the C<Style> section of
-F<Porting/how_to_write_a_perldelta.pod>.
+A release note belongs in a POD fragment under F<pod/perldelta/>, in a
+file named after the note and its section:
+
+    pod/perldelta/12345-regex-recompilation.bug-fixes.pod
+
+Write the note into it and commit the fragment with your change. Leave
+the assembled F<pod/perldelta.pod> out of the PR.
+
+See F<Porting/how_to_write_a_perldelta.pod> for the sections, for how a
+note of each section starts, and for draft refreshes.
 
 =head2 What makes for a good patch?
 

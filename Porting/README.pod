@@ -203,8 +203,8 @@ outliers of test execution times.
 
 =head2 F<how_to_write_a_perldelta.pod> 
 
-This file contains a specification as to how to write a perldelta pod.
-Related file: F<perldelta_template.pod>
+This guide covers the sections and style of a perldelta and explains how
+to add an entry in a Git checkout.
 
 =head2 F<leakfinder.pl>
 
@@ -433,5 +433,22 @@ leaks.
 =head2 F<vote_admin_guide.pod>
 
 Guide for Vote Administrators for running Steering Council elections.
+
+=head1 TOOLS IN A GIT CHECKOUT
+
+These tools work on the perldelta sources under F<pod/perldelta/>. The
+sources are kept in Git and are not part of a release tarball, so neither
+are the tools. They need an installed Perl 5.36 or later. See
+F<how_to_write_a_perldelta.pod> for adding a note, and
+F<release_managers_guide.pod> for the release workflow.
+
+=over
+
+=item F<makedelta>
+
+Assembles F<pod/perldelta.pod> from the fragments under F<pod/perldelta/>.
+See F<Porting/how_to_write_a_perldelta.pod> for the contributor workflow.
+
+=back
 
 =cut

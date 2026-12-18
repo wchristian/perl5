@@ -540,9 +540,8 @@ merged into a new summary.
 
 Be sure you are familiar with F<Porting/how_to_write_a_perldelta.pod>.
 
-The pull request template encourages contributors to include perldelta
-updates when appropriate, thus there tends to be few updates left to the
-release manager to write.
+The pull request template directs contributors to add a fragment under
+F<pod/perldelta/> for significant or noteworthy changes.
 
 It is usual to send a call out to the Perl5-Porters mailing list a few days
 ahead of the release to ask for recent committers to add their own notes
@@ -553,13 +552,9 @@ L<https://github.com/perl/perl5/pulls>. It may be useful to add the
 parameters merged requests since last release, for example:
 C<< is:pr is:merged merged:>2026-03-20 >>
 
-With this, you have enough to decide if the perldelta content is in a
-satisfactory state.  Make sure that every section is, if necessary,
-populated and complete.  Keep in mind that some mostly mechanical steps
-will happen later, for example, removing the C<XXX> entries and updating
-acknowledgements.  You won't be able to automatically fill in the
-"Updated Modules" section until after L<Module::CoreList> is updated (as
-described below in L</"Update Module::CoreList">).
+Ask for any missing notes and review the fragments before assembly.
+Fill in the acknowledgements and run the automated module update during
+L</"Finalize perldelta">, after L<Module::CoreList> has been updated.
 
 =for checklist skip BLEAD-POINT
 
@@ -851,10 +846,9 @@ action from the last commit, but double-check the listed date.)
 
 =head4 Add Module::CoreList version bump to perldelta
 
-Add a perldelta entry for the new Module::CoreList version. You only
-need to do this if you want to add notes about the changes included
-with this version of Module::CoreList. Otherwise, its version bump
-will be automatically filled in below in L</"Finalize perldelta">.
+Add a C<modules-updated> fragment under F<pod/perldelta/> if this
+version of Module::CoreList needs a note about its changes. The
+automated update in L</"Finalize perldelta"> fills in the version bump.
 
 =for checklist skip RC
 
@@ -879,6 +873,31 @@ cherry-pick it back).
 
 Build and test to get the changes into the currently built lib directory and to
 ensure all tests are passing.
+
+=head3 Assemble perldelta
+
+Use an installed Perl 5.36 or later to assemble the document on the
+release branch once the fragments are committed.
+
+ $ perl Porting/makedelta assemble
+
+The assembler processes fragments in alphabetical order by file name
+within each section. Arrange the entries as needed while editing the
+final document.
+
+If the assembler reports edits in the development draft, use
+C<git log -p -- pod/perldelta.pod> to find any notes added directly
+to it. Move those notes into fragments by hand.
+Compare C<assemble --stdout> with the draft before
+replacing it with C<assemble --force>. If you are carrying forward an
+edited release candidate, keep that POD and use the read-only preview
+as described below.
+
+For a later RC or the final release following an RC, start with the edited
+F<pod/perldelta.pod> from the previous candidate. Use
+C<perl Porting/makedelta assemble --stdout> in place of the command above. Fold
+those entries into the existing document, which already has the edits from
+the earlier candidate.
 
 =head3 Finalize perldelta
 
@@ -1542,6 +1561,17 @@ Confirm that you have a clean checkout with no local changes.
 Run:
 
  $ perl Porting/new-perldelta.pl
+
+=item *
+
+Remove the fragments that the release has shipped, then replace the
+draft that the script wrote with one assembled from the remaining
+fragments. Use an installed Perl 5.36 or later, and give the version of
+the next release.
+
+ $ git ls-tree -r --name-only v5.X.Y pod/perldelta | grep '\.pod$' \
+     | xargs git rm --
+ $ perl Porting/makedelta assemble --force --version 5.NEXT
 
 =item *
 

@@ -1661,8 +1661,9 @@ sub is_pod_file {
     if (-d) {
         # Don't look at files in directories that are for tests, nor those
         # beginning with a dot, nor those in the directory where Windows
-        # builds generate HTML from other POD sources.
-        if (m!/t\z! || m!/\.! || m!^./win32/html\z!) {
+        # builds generate HTML from other POD sources.  Check perldelta
+        # fragments as part of the assembled document.
+        if (m!/t\z! || m!/\.! || m!^\./(?:win32/html|pod/perldelta)\z!) {
             $File::Find::prune = 1;
         }
         return;
