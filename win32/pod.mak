@@ -195,6 +195,7 @@ POD = perl.pod	\
 	perltie.pod	\
 	perltoc.pod	\
 	perltodo.pod	\
+	perltokens.pod	\
 	perltooc.pod	\
 	perltoot.pod	\
 	perltrap.pod	\
@@ -391,6 +392,7 @@ MAN = perl.man	\
 	perltie.man	\
 	perltoc.man	\
 	perltodo.man	\
+	perltokens.man	\
 	perltooc.man	\
 	perltoot.man	\
 	perltrap.man	\
@@ -586,6 +588,7 @@ HTML = perl.html	\
 	perlthrtut.html	\
 	perltie.html	\
 	perltodo.html	\
+	perltokens.html	\
 	perltooc.html	\
 	perltoot.html	\
 	perltrap.html	\
@@ -783,6 +786,7 @@ TEX = perl.tex	\
 	perltie.tex	\
 	perltoc.tex	\
 	perltodo.tex	\
+	perltokens.tex	\
 	perltooc.tex	\
 	perltoot.tex	\
 	perltrap.tex	\

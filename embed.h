@@ -57,6 +57,13 @@
 #   undef SvVMAGICAL
 #   undef SvVMAGICAL_off
 #   undef SvVMAGICAL_on
+#   undef TD_NOWHERE
+#   undef TOKEN_DUMP
+#   undef TOKEN_DUMP_FROM
+#   undef TOKEN_DUMP_HINT
+#   undef TOKEN_DUMP_ON
+#   undef TOKEN_DUMP_POS
+#   undef TOKEN_DUMP_QUOTE
 #   undef UNI_DISPLAY_TR_
 #   if !defined(PERL_EXT)
 #     undef DEBUG_ONLY
@@ -1240,6 +1247,29 @@
 #   define sv_sethek(a,b)                       Perl_sv_sethek(aTHX_ a,b)
 #   define tied_method(a,b,c,d,e,...)           Perl_tied_method(aTHX_ a,b,c,d,e,__VA_ARGS__)
 #   define tmps_grow_p(a)                       Perl_tmps_grow_p(aTHX_ a)
+#   define token_dump_begin(a)                  Perl_token_dump_begin(aTHX_ a)
+#   define token_dump_boundary(a)               Perl_token_dump_boundary(aTHX_ a)
+#   define token_dump_chunk(a,b)                Perl_token_dump_chunk(aTHX_ a,b)
+#   define token_dump_claim(a,b,c)              Perl_token_dump_claim(aTHX_ a,b,c)
+#   define token_dump_cut(a,b,c)                Perl_token_dump_cut(aTHX_ a,b,c)
+#   define token_dump_end(a,b,c)                Perl_token_dump_end(aTHX_ a,b,c)
+#   define token_dump_end_pod()                 Perl_token_dump_end_pod(aTHX)
+#   define token_dump_filter(a)                 Perl_token_dump_filter(aTHX_ a)
+#   define token_dump_finish(a,b)               Perl_token_dump_finish(aTHX_ a,b)
+#   define token_dump_generated()               Perl_token_dump_generated(aTHX)
+#   define token_dump_heredoc(a,b)              Perl_token_dump_heredoc(aTHX_ a,b)
+#   define token_dump_heredoc_in(a,b,c,d)       Perl_token_dump_heredoc_in(aTHX_ a,b,c,d)
+#   define token_dump_insert(a,b)               Perl_token_dump_insert(aTHX_ a,b)
+#   define token_dump_newlines(a)               Perl_token_dump_newlines(aTHX_ a)
+#   define token_dump_open()                    Perl_token_dump_open(aTHX)
+#   define token_dump_part(a,b)                 Perl_token_dump_part(aTHX_ a,b)
+#   define token_dump_pos(a)                    Perl_token_dump_pos(aTHX_ a)
+#   define token_dump_push()                    Perl_token_dump_push(aTHX)
+#   define token_dump_replacement(a,b,c)        Perl_token_dump_replacement(aTHX_ a,b,c)
+#   define token_dump_skip_lines(a)             Perl_token_dump_skip_lines(aTHX_ a)
+#   define token_dump_source_len()              Perl_token_dump_source_len(aTHX)
+#   define token_dump_start(a)                  Perl_token_dump_start(aTHX_ a)
+#   define token_dump_start_pod(a)              Perl_token_dump_start_pod(aTHX_ a)
 #   define utilize(a,b,c,d,e)                   Perl_utilize(aTHX_ a,b,c,d,e)
 #   define vivify_ref(a,b)                      Perl_vivify_ref(aTHX_ a,b)
 #   define wait4pid(a,b,c)                      Perl_wait4pid(aTHX_ a,b,c)

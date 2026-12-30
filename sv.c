@@ -17431,6 +17431,9 @@ perl_clone_using(PerlInterpreter *proto_perl, UV flags,
     PL_reg_curpm	= NULL;
     PL_re_superlinear_cache_delay = proto_perl->Ire_superlinear_cache_delay;
 
+    /* The parent closes its descriptor when it ends, so a clone can't use it. */
+    PL_token_dump_fd = -1;
+
     PL_sub_generation	= proto_perl->Isub_generation;
 
     /* funky return mechanisms */

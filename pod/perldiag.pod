@@ -1517,6 +1517,12 @@ the command line for writing.
 redirection, and couldn't open the pipe into which to send data destined
 for stdout.
 
+=item Can't open PERL_DUMP_TOKENS file "%s": %s
+
+(S) The file that the environment variable C<PERL_DUMP_TOKENS> names can't be
+opened for writing, for the indicated reason. Perl continues without writing
+tokens. See L<perlrun/PERL_DUMP_TOKENS>.
+
 =item Can't open perl script "%s": %s
 
 (F) The script you specified can't be opened for the indicated reason.

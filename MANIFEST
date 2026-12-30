@@ -201,6 +201,8 @@ thread.h				Threading header
 time64.c				64 bit clean time.h (code)
 time64.h				64 bit clean time.h (header)
 time64_config.h				64 bit clean time.h (configuration)
+tokdump.c				Writes the tokens for PERL_DUMP_TOKENS
+tokdump.h				Header for tokdump.c
 toke.c					The tokener
 uni_keywords.h				Map unicode property names to numbers
 unicode_constants.h			compile-time macros for Unicode code points
@@ -6000,6 +6002,7 @@ pod/perlsyn.pod				Perl syntax: declarations, statements, comments
 pod/perlthrtut.pod			Perl threads tutorial
 pod/perltie.pod				Perl objects hidden behind simple variables
 pod/perltodo.pod
+pod/perltokens.pod			Perl source code as the parser sees it
 pod/perltooc.pod
 pod/perltoot.pod
 pod/perltrap.pod			Perl traps for the unwary
@@ -6730,6 +6733,7 @@ t/porting/symbol_visibility.dat		Data file for symbol_visibility.t
 t/porting/symbol_visibility.t		Check that symbols' visibility is correct
 t/porting/test_bootstrap.t		Test that the instructions for test bootstrapping aren't accidentally overlooked.
 t/porting/test_testlist.t		Test that we t/harness and t/TEST and MANIFEST agree on our test list
+t/porting/token_kinds.t			Test that tokdump.c lists all token codes
 t/porting/update_authors.t		Tests for Porting/updateAUTHORS.pl
 t/porting/utils.t			Check that utility scripts still compile
 t/re/alpha_assertions.t			See if things like '(*postive_lookahed:...) work properly
@@ -6862,6 +6866,7 @@ t/run/switchx.t				Test the -x switch
 t/run/switchx2.aux			Data for switchx.t
 t/run/switchx3.aux			Data for switchx.t
 t/run/todo.t				TODO tests
+t/run/token_dump.t			Test PERL_DUMP_TOKENS
 t/TEST					The regression tester
 t/test.pl				Simple testing library
 t/test_pl.pod				Documentation for test.pl

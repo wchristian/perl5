@@ -143,6 +143,7 @@ aux h2ph h2xs perlbug pl2pm pod2html pod2man splain xsubpp
 
     perlutil            utilities packaged with the Perl distribution
 
+    perltokens          Perl source code as the parser sees it
     perlfilter          Perl source filters
 
     perldtrace          Perl's support for DTrace

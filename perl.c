@@ -958,6 +958,11 @@ perl_destruct(pTHXx)
        be cleaned up now.
      */
 
+    if (PL_token_dump_fd >= 0) {
+        PerlLIO_close(PL_token_dump_fd);
+        PL_token_dump_fd = -1;
+    }
+
     PerlIO_destruct(aTHX);
 
     /*
@@ -2261,6 +2266,7 @@ S_parse_body(pTHX_ char **env, XSINIT_t xsinit)
     bool dosearch = FALSE;
     char c;
     bool doextract = FALSE;
+    line_t skipped_lines = 0;
     const char *cddir = NULL;
     bool minus_e = FALSE; /* both -e and -E */
 #ifdef USE_SITECUSTOMIZE
@@ -2629,7 +2635,7 @@ S_parse_body(pTHX_ char **env, XSINIT_t xsinit)
 
             linestr_sv = newSV_type(SVt_PV);
             lex_start_flags |= LEX_START_COPIED;
-            find_beginning(linestr_sv, rsfp);
+            skipped_lines = find_beginning(linestr_sv, rsfp);
             if (cddir && PerlDir_chdir( (char *)cddir ) < 0)
                 croak("Can't chdir to %s",cddir);
         }
@@ -2728,7 +2734,9 @@ S_parse_body(pTHX_ char **env, XSINIT_t xsinit)
     }
 
 
+    token_dump_open();
     lex_start(linestr_sv, rsfp, lex_start_flags);
+    token_dump_skip_lines(skipped_lines);
     SvREFCNT_dec(linestr_sv);
 
     PL_subname = newSVpvs("main");
@@ -4417,17 +4425,20 @@ FIX YOUR KERNEL, PUT A C WRAPPER AROUND THIS SCRIPT, OR USE -u AND UNDUMP!\n");
 }
 #endif /* SETUID_SCRIPTS_ARE_SECURE_NOW */
 
-static void
+/* Returns the number of lines before the #! line. */
+static line_t
 S_find_beginning(pTHX_ SV* linestr_sv, PerlIO *rsfp)
 {
     PERL_ARGS_ASSERT_FIND_BEGINNING;
 
     const char *s;
     const char *s2;
+    line_t skipped_lines = (line_t) -1;
 
     /* skip forward in input to the real script? */
 
     do {
+        skipped_lines++;
         if ((s = sv_gets(linestr_sv, rsfp, 0)) == NULL)
             croak("No Perl script found in input\n");
         s2 = s;
@@ -4443,6 +4454,7 @@ S_find_beginning(pTHX_ SV* linestr_sv, PerlIO *rsfp)
             while ((s = moreswitches(s)))
                 ;
     }
+    return skipped_lines;
 }
 
 

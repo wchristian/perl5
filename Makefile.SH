@@ -550,8 +550,8 @@ c_base = \
     mro_core.c numeric.c op.c pad.c peep.c perl.c perlio.c perly.c \
     pp.c pp_ctl.c pp_hot.c pp_pack.c pp_sort.c pp_sys.c \
     reentr.c regcomp.c regcomp_debug.c regcomp_invlist.c regcomp_study.c \
-    regcomp_trie.c regexec.c run.c scope.c sv.c taint.c time64.c toke.c \
-    universal.c utf8.c util.c \
+    regcomp_trie.c regexec.c run.c scope.c sv.c taint.c time64.c tokdump.c \
+    toke.c universal.c utf8.c util.c \
     $(mallocsrc)
 
 !NO!SUBS!
@@ -582,8 +582,8 @@ common_objs = \
     regcomp_debug$(OBJ_EXT) regcomp_invlist$(OBJ_EXT) \
     regcomp_study$(OBJ_EXT) regcomp_trie$(OBJ_EXT) regexec$(OBJ_EXT) \
     run$(OBJ_EXT) scope$(OBJ_EXT) sv$(OBJ_EXT) taint$(OBJ_EXT) \
-    time64$(OBJ_EXT) toke$(OBJ_EXT) utf8$(OBJ_EXT) util$(OBJ_EXT) \
-    $(mallocobj) $(ARCHOBJS)
+    time64$(OBJ_EXT) tokdump$(OBJ_EXT) toke$(OBJ_EXT) utf8$(OBJ_EXT) \
+    util$(OBJ_EXT) $(mallocobj) $(ARCHOBJS)
 
 miniperl_objs_nodt = $(mini_only_objs) $(common_objs) miniperlmain$(OBJ_EXT)
 perllib_objs_nodt  = $(main_only_objs) $(common_objs)

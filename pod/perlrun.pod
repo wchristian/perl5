@@ -1274,6 +1274,16 @@ they are used.  Setting this variable is useful during testing of
 extensions, as it ensures that you get an error on misspelled function
 names even if the test suite doesn't call them.
 
+=item PERL_DUMP_TOKENS
+X<PERL_DUMP_TOKENS>
+
+If set to the name of a file, perl appends to it which parts of each source
+file it has parsed as what kind of token, such as a keyword, a variable or a
+string. This is experimental, and is meant for syntax highlighters and other
+programs that process Perl code. L<perltokens> describes the format.
+
+The variable is ignored in taint mode and in setuid and setgid scripts.
+
 =item PERL_ENCODING
 X<PERL_ENCODING>
 

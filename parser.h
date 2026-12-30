@@ -36,6 +36,10 @@ typedef struct yy_lexshared {
  * subroutine signature. Defined and used exclusively by op.c */
 typedef struct yy_parser_signature yy_parser_signature;
 
+/* These are private to toke.c and tokdump.c. See tokdump.h. */
+typedef struct yy_token_dump yy_token_dump;
+typedef struct yy_token_dump_event yy_token_dump_event;
+
 typedef struct yy_parser {
 
     /* parser state */
@@ -126,6 +130,8 @@ typedef struct yy_parser {
     PERL_BITFIELD16	filtered:1;    /* source filters in evalbytes */
     PERL_BITFIELD16	saw_infix_sigil:1; /* saw & or * or % operator */
     PERL_BITFIELD16	parsed_sub:1;  /* last thing parsed was a sub */
+
+    yy_token_dump *token_dump;  /* for PERL_DUMP_TOKENS, usually NULL */
 } yy_parser;
 
 /* flags for lexer API */

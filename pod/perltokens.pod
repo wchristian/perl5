@@ -1,0 +1,397 @@
+=head1 NAME
+
+perltokens - Perl source code as the parser sees it
+
+=head1 SYNOPSIS
+
+    PERL_DUMP_TOKENS=tokens.txt perl -c script.pl
+
+=head1 DESCRIPTION
+
+When the environment variable C<PERL_DUMP_TOKENS> is set to the name of a
+file, perl appends to that file which parts of each source file it has
+parsed as what: this is a keyword, this is the name of a function, this is a
+variable. Syntax highlighters and other programs that process Perl code can
+use that instead of parsing the code themselves.
+
+The output describes the source code in terms of the Perl language, not of
+perl's parser. The parser and the token codes it uses can change between
+versions of perl, while the meaning of the output stays the same.
+
+This feature is experimental, so the format and the kinds of token may still
+change. See L</Compatibility>.
+
+=head2 When perl writes the tokens
+
+Perl reads the variable once, when it starts. It appends the tokens of a
+source file when it is done with compiling that file. A module that a script
+loads with C<use> therefore comes before the script.
+
+The tokens are written for the main program, including one given with C<-e>,
+and for files loaded with C<use>, C<require> and C<do>. They aren't written
+for the code of a string C<eval>, or for files loaded in a thread other than
+the main one.
+
+As with C<perl -c>, the code in C<BEGIN> blocks and in loaded modules is run,
+so don't use this on code that you don't trust.
+
+Perl ignores the variable in taint mode and in setuid and setgid scripts. If
+it can't open the file, it warns and continues without writing tokens.
+
+=head1 FORMAT
+
+The output consists of lines whose fields are separated by tabs. Lines that
+start with C<%> are directives, and all others describe a token.
+
+    %perl-tokens	1
+    %file	script.pl
+    keyword	1	0	1	2
+    variable	1	3	1	5
+    punctuation	1	5	1	6
+    %end	complete
+
+=head2 Compatibility
+
+A later version of perl can add these without changing the version number of
+the format:
+
+=over 4
+
+=item *
+
+directives
+
+=item *
+
+fields at the end of a line
+
+=item *
+
+kinds of token for text that has been C<unknown> or a C<bareword> until then, or
+that is inside another token, such as the escapes in a string
+
+=back
+
+So programs that read the output should ignore directives and additional fields
+they don't know, and treat a kind of token they don't know like C<unknown>. The
+version number changes if text gets another kind than before, for example when
+one kind is split into two.
+
+=head2 Directives
+
+=over 4
+
+=item %perl-tokens VERSION
+
+Starts the tokens of a source file, and gives the version of the format. This
+document describes version 1.
+
+=item %file NAME
+
+The name of the source file, as in C<__FILE__>. A backslash, a tab and a
+newline in the name are written as C<\\>, C<\t> and C<\n>.
+
+=item %filtered LINE
+
+A source filter has changed the text from this line on. The positions of the
+tokens from there on are those in the changed text, not in the file. Perl
+also uses a filter for source code in UTF-16, which it converts to UTF-8.
+
+=item %end complete
+
+=item %end errors
+
+=item %end incomplete
+
+Ends the tokens of a source file, and says how far they reach:
+
+=over 4
+
+=item complete
+
+Perl has compiled the whole file.
+
+=item errors
+
+Perl has read the file to its end, so there are tokens for all of it, but has
+found errors, such as a variable that C<use strict> doesn't allow.
+
+=item incomplete
+
+A syntax error or something else has stopped perl before the end of the file.
+The tokens up to there are still written.
+
+=back
+
+=back
+
+=head2 Tokens
+
+The fields of a token are:
+
+=over 4
+
+=item 1.
+
+its kind
+
+=item 2.
+
+the line it starts on
+
+=item 3.
+
+the column it starts in
+
+=item 4.
+
+the line it ends on
+
+=item 5.
+
+the column after its last byte
+
+=back
+
+Lines are counted from 1, starting with the first line of the file. Neither
+C<#line> comments nor the C<-x> switch affect them. Columns are counted in bytes
+from 0. On Windows, they don't count the CR of a CRLF line end, because perl
+reads source files in text mode there.
+
+Tokens are sorted by position. A token can contain other tokens, which then
+follow it: a string contains the variables in it, for example. Tokens
+otherwise don't overlap. If a here-document starts on the same line as a string
+that ends on a later line, the text of the here-document is in the middle of the
+string, so the string contains it.
+
+A C<content> or C<replacement> token is empty if there is nothing between the
+delimiters, as in C<"">. It then ends where it starts. No other token is empty.
+
+All text except whitespace is part of a token, up to the end of the file or
+to C<__END__> or C<__DATA__>. What follows those isn't Perl code, so there
+are no tokens for it, even if it contains POD.
+
+=head1 KINDS OF TOKEN
+
+=head2 Names
+
+=over 4
+
+=item attribute
+
+The name of an attribute, such as C<lvalue> in C<sub foo :lvalue>.
+
+=item bareword
+
+A word that is none of the other kinds. Perl can know more about it than this
+says, such as that C<Foo> in C<$x isa Foo> is the name of a class.
+
+=item builtin
+
+One of perl's functions, such as C<print> or C<__PACKAGE__>.
+
+=item filehandle
+
+The name of a file or directory handle without a sigil, such as C<STDIN> in
+C<< <STDIN> >> or C<FH> in C<print FH 1>.
+
+=item format-name
+
+The name of a format where it is defined.
+
+=item function
+
+The name of a function that isn't built in, where it is called or referred
+to. The C<&> in C<&foo> belongs to it.
+
+=item keyword
+
+A word that is part of Perl's syntax, such as C<if>, C<my>, C<sub>, C<return>
+or C<BEGIN>, or one that a keyword plugin handles.
+
+=item label
+
+The name of a label, where it is defined and where it is used.
+
+=item method
+
+The name of a method in a method call.
+
+=item package
+
+The name of a package or module after C<package>, C<class>, C<use>, C<no>,
+C<require> or C<my>, and the name of a class in a method call, such as C<Foo> in
+C<< Foo->new >> and C<new Foo>.
+
+=item quoted-word
+
+A word that is a string because of what is around it, such as C<foo> in
+C<< foo => 1 >> and C<$h{foo}>.
+
+=item sub-name
+
+The name of a sub or method where it is defined.
+
+=item variable
+
+A variable with its sigil, such as C<$x>, C<@{foo}>, C<$#x> or C<*STDOUT>. For
+an element or a slice, it is the part before the bracket, which is C<${foo> for
+C<"${foo[1]}">. A sigil that dereferences something is an C<operator>.
+
+=back
+
+=head2 Literals
+
+=over 4
+
+=item number
+
+A number.
+
+=item version
+
+A version number after C<use>, C<no>, C<require>, C<package> or C<class>, or a
+v-string.
+
+=item string
+
+A string in quotes, or with C<q> or C<qq>.
+
+=item word-list
+
+A list of words with C<qw>.
+
+=item command
+
+A shell command in backticks or with C<qx>.
+
+=item match
+
+A pattern match, C<//> or C<m//>.
+
+=item regex
+
+A regular expression with C<qr>.
+
+=item substitution
+
+A substitution, C<s///>.
+
+=item transliteration
+
+A transliteration, C<tr///> or C<y///>.
+
+=item glob
+
+A file name pattern in angle brackets, such as C<< <*.c> >>.
+
+=item readline
+
+A file handle in angle brackets, such as C<< <$fh> >>. It contains a
+C<filehandle> or a C<variable>, or nothing for C<< <> >>.
+
+=item heredoc
+
+The start of a here-document, such as C<<< <<"END" >>>. Its text is a token
+of its own.
+
+=back
+
+=head2 Parts of literals
+
+=over 4
+
+=item quote-operator
+
+The word that starts a literal, such as C<qq> or C<s>.
+
+=item content
+
+The text between the delimiters of a literal. It contains tokens for the code
+that is interpolated, and for the comments in a regular expression.
+
+=item replacement
+
+The second part of a substitution or transliteration. With the modifier
+C</e>, it contains the tokens of the code.
+
+=item modifiers
+
+The letters after a pattern, such as C<gi>.
+
+=item heredoc-text
+
+The lines of a here-document, with the newline at the end of the last one. The
+tokens in it are as in C<content>.
+
+=item heredoc-end
+
+The word that ends a here-document.
+
+=back
+
+=head2 Other tokens
+
+=over 4
+
+=item attribute-arguments
+
+The arguments of an attribute, with the parentheses.
+
+=item bom
+
+A byte order mark at the start of the file.
+
+=item comment
+
+A comment, from the C<#> to the end of the line, or a C<(?#...)> in a regular
+expression.
+
+=item end-marker
+
+C<__END__>, C<__DATA__>, or the control character C<^D> or C<^Z> that ends
+the source code.
+
+=item format-line
+
+A line of a format that isn't code, without the newline at its end.
+
+=item operator
+
+An operator of those in L<perlop>. That includes C<,>, C<< => >>, C<< -> >>,
+C<?> and C<:>, named ones such as C<not> and C<x>, and file tests such as C<-e>.
+The sigils that dereference something, such as the C<@> in C<@$x>, are operators,
+too.
+
+=item plugin
+
+Text that a keyword plugin has read by itself. The parts for which it calls
+perl's parser get the tokens described here.
+
+=item pod
+
+A block of POD, from its first command to C<=cut>.
+
+=item prototype
+
+The prototype of a sub, with the parentheses.
+
+=item punctuation
+
+What structures the code without being an operator: a parenthesis, square
+bracket or curly bracket, a semicolon, the colon after a label or before
+attributes, and the dot that ends a format.
+
+=item unknown
+
+Text that perl has read without saying what it is. If you find any in code
+that compiles, please report it as a bug.
+
+=back
+
+=head1 SEE ALSO
+
+L<perlrun/PERL_DUMP_TOKENS>, L<perlfilter>,
+L<perlapi/PL_keyword_plugin>
+
+=cut

@@ -337,6 +337,7 @@
 # define PL_tmps_ix                             (vTHX->Itmps_ix)
 # define PL_tmps_max                            (vTHX->Itmps_max)
 # define PL_tmps_stack                          (vTHX->Itmps_stack)
+# define PL_token_dump_fd                       (vTHX->Itoken_dump_fd)
 # define PL_top_env                             (vTHX->Itop_env)
 # define PL_toptarget                           (vTHX->Itoptarget)
 # define PL_TR_SPECIAL_HANDLING_UTF8            (vTHX->ITR_SPECIAL_HANDLING_UTF8)

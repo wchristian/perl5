@@ -704,6 +704,7 @@ MICROCORE_SRC	=		\
 		..\sv.c		\
 		..\taint.c	\
 		..\time64.c	\
+		..\tokdump.c	\
 		..\toke.c	\
 		..\universal.c	\
 		..\utf8.c	\
@@ -752,6 +753,7 @@ CORE_NOCFG_H	=		\
 		..\scope.h	\
 		..\sv.h		\
 		..\thread.h	\
+		..\tokdump.h	\
 		..\unixish.h	\
 		..\utf8.h	\
 		..\perl_util.h	\

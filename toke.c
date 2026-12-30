@@ -39,6 +39,7 @@ Individual members of C<PL_parser> have their own documentation.
 #define PERL_IN_TOKE_C
 #include "perl.h"
 #include "invlist_inline.h"
+#include "tokdump.h"
 
 #define new_constant(a,b,c,d,e,f,g, h)	\
         S_new_constant(aTHX_ a,b,STR_WITH_LEN(c),d,e,f, g, h)
@@ -993,6 +994,9 @@ Perl_lex_start(pTHX_ SV *line, PerlIO *rsfp, U32 flags)
                                                         |LEX_DONT_CLOSE_RSFP));
 
     parser->in_pod = parser->filtered = 0;
+
+    if (UNLIKELY(PL_token_dump_fd >= 0) && rsfp)
+        token_dump_start(parser);
 }
 
 
@@ -1004,6 +1008,8 @@ Perl_parser_free(pTHX_  const yy_parser *parser)
     PERL_ARGS_ASSERT_PARSER_FREE;
 
     PL_curcop = parser->saved_curcop;
+    if (UNLIKELY(parser->token_dump != NULL))
+        token_dump_finish(parser->token_dump, parser->error_count);
     SvREFCNT_dec(parser->linestr);
 
     if (PL_parser->lex_flags & LEX_DONT_CLOSE_RSFP)
@@ -1245,6 +1251,7 @@ Perl_lex_stuff_pvn(pTHX_ const char *pv, STRLEN len, U32 flags)
     PERL_ARGS_ASSERT_LEX_STUFF_PVN;
 
     char *bufptr;
+    const STRLEN old_len = SvCUR(PL_parser->linestr);
     if (flags & ~(LEX_STUFF_UTF8))
         croak("Lexing code internal error (%s)", "lex_stuff_pvn");
     if (UTF) {
@@ -1310,6 +1317,9 @@ Perl_lex_stuff_pvn(pTHX_ const char *pv, STRLEN len, U32 flags)
             Copy(pv, bufptr, len, char);
         }
     }
+    if (TOKEN_DUMP_ON)
+        token_dump_insert(PL_parser->bufptr - SvPVX(PL_parser->linestr),
+                          SvCUR(PL_parser->linestr) - old_len);
 }
 
 void
@@ -1365,6 +1375,9 @@ Perl_lex_unstuff(pTHX_ char *ptr)
     Move(ptr, buf, bufend+1-ptr, char);
     SvCUR_set(PL_parser->linestr, SvCUR(PL_parser->linestr) - unstuff_len);
     PL_parser->bufend = bufend - unstuff_len;
+    if (TOKEN_DUMP_ON)
+        token_dump_cut(PL_parser->linestr, buf - SvPVX(PL_parser->linestr),
+                       unstuff_len);
 }
 
 /*
@@ -1452,6 +1465,8 @@ Perl_lex_discard_to(pTHX_ char *ptr)
         PL_parser->last_uni -= discard_len;
     if (PL_parser->last_lop)
         PL_parser->last_lop -= discard_len;
+    if (TOKEN_DUMP_ON)
+        token_dump_cut(PL_parser->linestr, 0, discard_len);
 }
 
 void
@@ -1578,6 +1593,10 @@ Perl_lex_next_chunk(pTHX_ U32 flags)
     new_bufend_pos = SvCUR(linestr);
     PL_parser->bufend = buf + new_bufend_pos;
     PL_parser->bufptr = buf + bufptr_pos;
+
+    /* got_some_for_debugger is only set for text that is from the file. */
+    if (TOKEN_DUMP_ON)
+        token_dump_chunk(old_bufend_pos, got_some_for_debugger);
 
     const U8* first_bad_char_loc;
     if (UTF) {
@@ -1764,9 +1783,11 @@ Perl_lex_read_space(pTHX_ U32 flags)
     while (1) {
         char c = *s;
         if (c == '#') {
+            const char * const comment = s;
             do {
                 c = *++s;
             } while (!(c == '\n' || (c == 0 && s == bufend)));
+            TOKEN_DUMP(TD_COMMENT, comment, s);
         } else if (c == '\n') {
             s++;
             if (can_incline) {
@@ -2339,6 +2360,10 @@ S_force_word(pTHX_ char *start, int token, U32 flags)
           if (keyword(s2, len2, 0))
             return start;
         }
+        TOKEN_DUMP(token == METHCALL0 ? TD_METHOD
+                   : allow_pack       ? TD_PACKAGE
+                   : check_keyword    ? TD_LABEL
+                   : TD_QUOTED_WORD, start, s);
         if (token == METHCALL0) {
             s = skipspace(s);
             if (*s == '(')
@@ -2456,7 +2481,9 @@ S_force_version(pTHX_ char *s, int guessing)
             d++;
         if (*d == ';' || isSPACE(*d) || *d == '{' || *d == '}' || !*d) {
             SV *ver;
+            const char * const start = s;
             s = scan_num(s, &pl_yylval);
+            TOKEN_DUMP(TD_VERSION, start, s);
             version = pl_yylval.opval;
             ver = cSVOPx(version)->op_sv;
             if (SvPOK(ver) && !SvNIOK(ver)) {
@@ -2495,7 +2522,9 @@ S_force_strict_version(pTHX_ char *s)
 
     if (is_STRICT_VERSION(s,&errstr)) {
         SV *ver = newSV_type(SVt_NULL);
+        const char * const start = s;
         s = (char *)scan_version(s, ver, 0);
+        TOKEN_DUMP(TD_VERSION, start, s);
         version = newSVOP(OP_CONST, 0, ver);
     }
     else if ((*s != ';' && *s != ':' && *s != '{' && *s != '}' )
@@ -2713,6 +2742,8 @@ S_sublex_push(pTHX)
     PL_last_lop = PL_last_uni = NULL;
     SAVEFREESV(PL_linestr);
     if (PL_lex_repl) SAVEFREESV(PL_lex_repl);
+    if (TOKEN_DUMP_ON)
+        token_dump_push();
 
     PL_lex_dojoin = FALSE;
     PL_lex_brackets = PL_lex_formbrack = 0;
@@ -2773,6 +2804,9 @@ S_sublex_done(pTHX)
     assert(PL_lex_inwhat != OP_TRANSR);
     if (PL_lex_repl) {
         assert (PL_lex_inwhat == OP_SUBST || PL_lex_inwhat == OP_TRANS);
+        if (TOKEN_DUMP_ON)
+            token_dump_replacement(PL_linestr, PL_lex_repl,
+                                   cBOOL(SvEVALED(PL_lex_repl)));
         PL_linestr = PL_lex_repl;
         PL_lex_inpat = 0;
         PL_bufend = PL_bufptr = PL_oldbufptr = PL_oldoldbufptr = PL_linestart = SvPVX(PL_linestr);
@@ -3716,6 +3750,7 @@ S_scan_const(pTHX_ char *start)
              * friends (??{ ... }) or (*{ ... }) */
         else if (*s == '(' && PL_lex_inpat && (s[1] == '?' || s[1] == '*') && !in_charclass) {
             if (s[1] == '?' && s[2] == '#') {
+                const char * const comment = s;
                 if (s_is_utf8) {
                     PERL_UINT_FAST8_T  len = UTF8SKIP(s);
 
@@ -3729,6 +3764,7 @@ S_scan_const(pTHX_ char *start)
                 else while (s+1 < send && *s != ')') {
                     *d++ = *s++;
                 }
+                TOKEN_DUMP(TD_COMMENT, comment, s < send ? s + 1 : s);
             }
             else
             if (!PL_lex_casemods &&
@@ -3746,8 +3782,10 @@ S_scan_const(pTHX_ char *start)
                  && !in_charclass
                  && ((PMOP*)PL_lex_inpat)->op_pmflags & RXf_PMf_EXTENDED)
         {
+            const char * const comment = s;
             while (s < send && *s != '\n')
                 *d++ = *s++;
+            TOKEN_DUMP(TD_COMMENT, comment, s);
         }
             /* no further processing of single-quoted regex */
         else if (PL_lex_inpat && SvIVX(PL_linestr) == '\'')
@@ -5321,6 +5359,10 @@ S_intuit_method(pTHX_ char *start, SV *ioname, CV *cv)
      * tmpbuf is a copy of it (but with single quotes as double colons)
      */
 
+    const STRLEN name_start = TOKEN_DUMP_POS(start);
+    const STRLEN name_len = s - start;
+    token_dump_kind name_kind = TD_PACKAGE;
+
     if (!keyword(tmpbuf, len, 0)) {
         if (len > 2 && tmpbuf[len - 2] == ':' && tmpbuf[len - 1] == ':') {
             len -= 2;
@@ -5335,10 +5377,15 @@ S_intuit_method(pTHX_ char *start, SV *ioname, CV *cv)
             return 0;
         /* filehandle or package name makes it a method */
         if (!cv || GvIO(indirgv) || gv_stashpvn(tmpbuf, len, UTF ? SVf_UTF8 : 0)) {
+            if (indirgv && isGV(indirgv) && GvIO(indirgv))
+                name_kind = TD_FILEHANDLE;
             s = skipspace(s);
             if ((PL_bufend - s) >= 2 && *s == '=' && *(s+1) == '>')
                 return 0;	/* no assumptions -- "=>" quotes bareword */
       bare_package:
+            if (TOKEN_DUMP_ON)
+                token_dump_claim(name_kind, name_start,
+                                 name_start + name_len);
             NEXTVAL_NEXTTOKE.opval = newSVOP(OP_CONST, 0,
                                                   S_newSV_maybe_utf8(aTHX_ tmpbuf, len));
             NEXTVAL_NEXTTOKE.opval->op_private = OPpCONST_BARE;
@@ -5428,6 +5475,8 @@ Perl_filter_add(pTHX_ filter_t funcp, SV *datasv)
                           SvPV_nolen(datasv)));
     av_unshift(PL_rsfp_filters, 1);
     av_store(PL_rsfp_filters, 0, datasv) ;
+    if (TOKEN_DUMP_ON)
+        token_dump_filter(FALSE);
     if (
         !PL_parser->filtered
      && PL_parser->lex_flags & LEX_EVALBYTES
@@ -5800,6 +5849,7 @@ yyl_sigvar(pTHX_ char *s)
         s = skipspace(s);
     }
 
+    const STRLEN var_start = TOKEN_DUMP_POS(s);
     sigil = *s++;
     PL_bufptr = s; /* for error reporting */
     switch (sigil) {
@@ -5828,12 +5878,16 @@ yyl_sigvar(pTHX_ char *s)
             s = parse_ident(s, PL_bufend, &dest, C_ARRAY_END(PL_tokenbuf),
                             cBOOL(UTF), NULL, 0);
             assert(PL_tokenbuf[1]); /* we have a variable name */
+            TOKEN_DUMP_FROM(TD_VARIABLE, var_start, s);
         }
         else {
             if (is_named) {
                 yyerror("Named parameters must actually have a name");
                 break;
             }
+            /* s can be on a later line than the sigil here. */
+            if (TOKEN_DUMP_ON)
+                token_dump_claim(TD_VARIABLE, var_start, var_start + 1);
             *PL_tokenbuf = 0;
             PL_in_my = 0;
         }
@@ -5935,6 +5989,7 @@ yyl_dollar(pTHX_ char *s)
         POSTDEREF(PERLY_DOLLAR);
     }
 
+    const STRLEN var_start = TOKEN_DUMP_POS(s);
     if (   s[1] == '#'
         && (   isIDFIRST_lazy_if_safe(s+2, PL_bufend, UTF)
             || memCHRs("{$:+-@", s[2])))
@@ -5944,6 +5999,7 @@ yyl_dollar(pTHX_ char *s)
         S_warn_expect_operator(aTHX_ "Array length", s, POP_OLDBUFPTR);
         if (!PL_tokenbuf[1])
             PREREF(DOLSHARP);
+        TOKEN_DUMP_FROM(TD_VARIABLE, var_start, s);
         PL_expect = XOPERATOR;
         force_ident_maybe_lex('#');
         TOKEN(DOLSHARP);
@@ -5957,6 +6013,7 @@ yyl_dollar(pTHX_ char *s)
             yyerror("Final $ should be \\$ or $name");
         PREREF(PERLY_DOLLAR);
     }
+    TOKEN_DUMP_FROM(TD_VARIABLE, var_start, s);
 
     const char tmp = *s;
     if (PL_lex_state == LEX_NORMAL || PL_lex_brackets)
@@ -6137,6 +6194,13 @@ yyl_sub(pTHX_ char *s, const int key)
 
         PL_expect = XATTRBLOCK;
         d = scan_word(s, tmpbuf, C_ARRAY_LENGTH(PL_tokenbuf) - 1, TRUE, &len);
+        /* Of the keywords that get here, these are followed by a name. The
+         * others are the name of a sub or a phase block without "sub". */
+        TOKEN_DUMP(  key == KEY_format ? TD_FORMAT_NAME
+                   :    key == KEY_sub || key == KEY_method || key == KEY_my
+                     || key == KEY_our || key == KEY_state
+                     || key == KEY_AUTOLOAD || key == KEY_DESTROY ? TD_SUB_NAME
+                   : TD_KEYWORD, s, d);
         if (key == KEY_format)
             format_name = S_newSV_maybe_utf8(aTHX_ s, d - s);
         *PL_tokenbuf = '&';
@@ -6180,9 +6244,11 @@ yyl_sub(pTHX_ char *s, const int key)
 
     /* Look for a prototype */
     if (*s == '(' && !is_sigsub) {
+        const STRLEN proto_start = TOKEN_DUMP_POS(s);
         s = scan_str(s,FALSE,FALSE,FALSE,NULL);
         if (!s)
             croak("Prototype not terminated");
+        TOKEN_DUMP_FROM(TD_PROTOTYPE, proto_start, s);
         COPLINE_SET_FROM_MULTI_END;
         (void)validate_proto(PL_subname, PL_lex_stuff,
                              ckWARN(WARN_ILLEGALPROTO), 0);
@@ -6615,7 +6681,10 @@ yyl_star(pTHX_ char *s)
         POSTDEREF(PERLY_STAR);
 
     if (PL_expect != XOPERATOR) {
+        const STRLEN var_start = TOKEN_DUMP_POS(s);
         s = scan_ident(s, PL_tokenbuf, C_ARRAY_END(PL_tokenbuf), CHECK_UNARY);
+        if (*PL_tokenbuf)
+            TOKEN_DUMP_FROM(TD_VARIABLE, var_start, s);
         PL_expect = XOPERATOR;
         force_ident(PL_tokenbuf, PERLY_STAR);
         if (!*PL_tokenbuf)
@@ -6663,11 +6732,13 @@ yyl_percent(pTHX_ char *s)
         POSTDEREF(PERLY_PERCENT_SIGN);
 
     PL_tokenbuf[0] = '%';
+    const STRLEN var_start = TOKEN_DUMP_POS(s);
     s = scan_ident(s, PL_tokenbuf + 1, C_ARRAY_END(PL_tokenbuf), 0);
     pl_yylval.ival = 0;
     if (!PL_tokenbuf[1]) {
         PREREF(PERLY_PERCENT_SIGN);
     }
+    TOKEN_DUMP_FROM(TD_VARIABLE, var_start, s);
     if (   (PL_expect != XREF || PL_oldoldbufptr == PL_last_lop)
         && intuit_more(s, PL_bufend, FROM_PERCENT,
                        PL_tokenbuf, strlen(PL_tokenbuf)))
@@ -6764,8 +6835,12 @@ yyl_colon(pTHX_ char *s)
                 }
             }
             sv = newSVpvn_flags(s, len, UTF ? SVf_UTF8 : 0);
+            TOKEN_DUMP(TD_ATTRIBUTE, s, d);
             if (*d == '(') {
+                const STRLEN args_start = TOKEN_DUMP_POS(d);
                 d = scan_str(d,TRUE,TRUE,FALSE,NULL);
+                if (d)
+                    TOKEN_DUMP_FROM(TD_ATTRIBUTE_ARGUMENTS, args_start, d);
                 if (!d) {
                     op_free(attrs);
                     ASSUME(sv && SvREFCNT(sv) == 1);
@@ -6925,13 +7000,18 @@ yyl_leftcurly(pTHX_ char *s, const U8 formbrack)
         }
         if (d < PL_bufend && isIDFIRST_lazy_if_safe(d, PL_bufend, UTF)) {
             STRLEN len;
+            const STRLEN key_start = TOKEN_DUMP_POS(d);
             d = scan_word(d, PL_tokenbuf + 1, C_ARRAY_LENGTH(PL_tokenbuf) - 1,
                           FALSE, &len);
             while (d < PL_bufend && SPACE_OR_TAB(*d))
                 d++;
             if (*d == '}') {
                 const char minus = (PL_tokenbuf[0] == '-');
+                if (minus)
+                    TOKEN_DUMP(TD_OPERATOR, s, s + 1);
                 s = force_word(s + minus, BAREWORD, ALLOW_PACKAGE);
+                /* This replaces what force_word() says for ALLOW_PACKAGE. */
+                TOKEN_DUMP_FROM(TD_QUOTED_WORD, key_start, s);
                 if (minus)
                     force_next(PERLY_MINUS);
             }
@@ -7118,6 +7198,9 @@ static int
 yyl_rightcurly(pTHX_ char *s, const U8 formbrack)
 {
     assert(s != PL_bufend);
+    /* The bracket doesn't always become a token, and some of the calls of this
+     * function aren't from yyl_try(). */
+    TOKEN_DUMP(TD_PUNCTUATION, s, s + 1);
     s++;
 
     if (PL_lex_brackets <= 0)
@@ -7134,6 +7217,7 @@ yyl_rightcurly(pTHX_ char *s, const U8 formbrack)
                 PL_expect &= XENUMMASK;
                 PL_lex_state = LEX_INTERPEND;
                 PL_bufptr = s;
+                TOKEN_DUMP_HINT(TD_CLAIMED);
                 return yylex();	/* ignore fake brackets */
             }
             if (PL_lex_inwhat == OP_SUBST && PL_lex_repl == PL_linestr
@@ -7149,6 +7233,7 @@ yyl_rightcurly(pTHX_ char *s, const U8 formbrack)
     if (PL_expect & XFAKEBRACK) {
         PL_expect &= XENUMMASK;
         PL_bufptr = s;
+        TOKEN_DUMP_HINT(TD_CLAIMED);
         return yylex();		/* ignore fake brackets */
     }
 
@@ -7206,12 +7291,15 @@ yyl_ampersand(pTHX_ char *s)
     }
 
     PL_tokenbuf[0] = '&';
+    const STRLEN name_start = TOKEN_DUMP_POS(s - 1);
     s = scan_ident(s - 1, PL_tokenbuf + 1, C_ARRAY_END(PL_tokenbuf),
                    CHECK_UNARY);
     pl_yylval.ival = (OPpENTERSUB_AMPER<<8);
 
-    if (PL_tokenbuf[1])
+    if (PL_tokenbuf[1]) {
+        TOKEN_DUMP_FROM(TD_FUNCTION, name_start, s);
         force_ident_maybe_lex('&');
+    }
     else
         PREREF(PERLY_AMPERSAND);
 
@@ -7299,12 +7387,14 @@ yyl_snail(pTHX_ char *s)
     if (PL_expect == XPOSTDEREF)
         POSTDEREF(PERLY_SNAIL);
     PL_tokenbuf[0] = '@';
+    const STRLEN var_start = TOKEN_DUMP_POS(s);
     s = scan_ident(s, PL_tokenbuf + 1, C_ARRAY_END(PL_tokenbuf), 0);
     S_warn_expect_operator(aTHX_ "Array", s, POP_OLDBUFPTR);
     pl_yylval.ival = 0;
     if (!PL_tokenbuf[1]) {
         PREREF(PERLY_SNAIL);
     }
+    TOKEN_DUMP_FROM(TD_VARIABLE, var_start, s);
     if (PL_lex_state == LEX_NORMAL || PL_lex_brackets)
         s = skipspace(s);
     if (   (PL_expect != XREF || PL_oldoldbufptr == PL_last_lop)
@@ -7354,6 +7444,7 @@ yyl_slash(pTHX_ char *s)
                 || isWORDCHAR_lazy_if_safe(PL_last_uni+5, PL_bufend, UTF)
          ))
             check_unary();
+        TOKEN_DUMP_QUOTE(TD_MATCH, s);
         s = scan_pat(s,OP_MATCH);
         TERM(sublex_start());
     }
@@ -7445,10 +7536,14 @@ yyl_leftpointy(pTHX_ char *s)
     if (PL_expect != XOPERATOR) {
         if (s[1] != '<' && !memchr(s,'>', PL_bufend - s))
             check_unary();
-        if (s[1] == '<' && s[2] != '>')
+        if (s[1] == '<' && s[2] != '>') {
+            TOKEN_DUMP_QUOTE(TD_HEREDOC, s);
             s = scan_heredoc(s);
-        else
+        }
+        else {
+            TOKEN_DUMP_QUOTE(TD_READLINE, s);
             s = scan_inputsymbol(s);
+        }
         PL_expect = XOPERATOR;
         TOKEN(sublex_start());
     }
@@ -7521,6 +7616,7 @@ yyl_rightpointy(pTHX_ char *s)
 static int
 yyl_sglquote(pTHX_ char *s)
 {
+    TOKEN_DUMP_QUOTE(TD_STRING, s);
     s = S_scan_terminated(aTHX_ s, OP_CONST);
     COPLINE_SET_FROM_MULTI_END;
     DEBUG_T( { printbuf("### Saw string before %s\n", s); } );
@@ -7534,6 +7630,7 @@ yyl_dblquote(pTHX_ char *s)
     char *d;
     STRLEN len;
 
+    TOKEN_DUMP_QUOTE(TD_STRING, s);
     s = S_scan_terminated(aTHX_ s, OP_CONST);
     DEBUG_T( { printbuf("### Saw string before %s\n", s); } );
     S_warn_expect_operator(aTHX_ "String", s, FALSE);
@@ -7553,6 +7650,7 @@ yyl_dblquote(pTHX_ char *s)
 static int
 yyl_backtick(pTHX_ char *s)
 {
+    TOKEN_DUMP_QUOTE(TD_COMMAND, s);
     s = S_scan_terminated(aTHX_ s, OP_BACKTICK);
     DEBUG_T( { printbuf("### Saw backtick string before %s\n", s); } );
     S_warn_expect_operator(aTHX_ "Backticks", s, FALSE);
@@ -7793,9 +7891,14 @@ yyl_do(pTHX_ char *s, I32 orig_keyword)
         if (len && memNEs(PL_tokenbuf+1, len, "CORE")
          && !keyword(PL_tokenbuf + 1, len, 0)) {
             SSize_t off = s-SvPVX(PL_linestr);
+            const STRLEN name_start = TOKEN_DUMP_POS(s);
+            const STRLEN name_len = d - s;
             d = skipspace(d);
             s = SvPVX(PL_linestr)+off;
             if (*d == '(') {
+                if (TOKEN_DUMP_ON)
+                    token_dump_claim(TD_FUNCTION, name_start,
+                                     name_start + name_len);
                 force_ident_maybe_lex('&');
                 s = d;
             }
@@ -7845,6 +7948,7 @@ yyl_my(pTHX_ char *s, I32 my)
     s = skipspace(s);
     if (isIDFIRST_lazy_if_safe(s, PL_bufend, UTF)) {
         STRLEN len;
+        const char * const class_name = s;
         s = scan_word(s, PL_tokenbuf, C_ARRAY_LENGTH(PL_tokenbuf), TRUE, &len);
         if (memEQs(PL_tokenbuf, len, "sub"))
             /* my sub ... */
@@ -7852,6 +7956,7 @@ yyl_my(pTHX_ char *s, I32 my)
         if (memEQs(PL_tokenbuf, len, "method"))
             /* my method ... */
             return yyl_sub(aTHX_ s, KEY_method);
+        TOKEN_DUMP(TD_PACKAGE, class_name, s);
         PL_in_my_stash = find_in_my_stash(PL_tokenbuf, len);
         if (!PL_in_my_stash) {
             char tmpbuf[1024];
@@ -7893,6 +7998,8 @@ yyl_eol_needs_semicolon(pTHX_ char **ps)
         d = s;
         while (d < PL_bufend && *d != '\n')
             d++;
+        if (in_comment)
+            TOKEN_DUMP(TD_COMMENT, s, d);
         if (d < PL_bufend)
             d++;
         s = d;
@@ -7912,6 +8019,7 @@ yyl_eol_needs_semicolon(pTHX_ char **ps)
     else {
         while (s < PL_bufend && *s != '\n')
             s++;
+        TOKEN_DUMP(TD_COMMENT, *ps, s);
         if (s < PL_bufend) {
             s++;
             if (s < PL_bufend)
@@ -7961,6 +8069,7 @@ yyl_fake_eof(pTHX_ U32 fake_eof, bool bof, char *s)
             if (bof) {
                 PL_bufend = SvPVX(PL_linestr) + SvCUR(PL_linestr);
                 s = swallow_bom((U8*)s);
+                TOKEN_DUMP(TD_BOM, SvPVX(PL_linestr), s);
             }
         }
         if (PL_parser->in_pod) {
@@ -7973,6 +8082,10 @@ yyl_fake_eof(pTHX_ U32 fake_eof, bool bof, char *s)
                 PL_bufend = SvPVX(PL_linestr) + SvCUR(PL_linestr);
                 PL_last_lop = PL_last_uni = NULL;
                 PL_parser->in_pod = 0;
+                if (TOKEN_DUMP_ON) {
+                    token_dump_end_pod();
+                    token_dump_generated();
+                }
             }
         }
         if (PL_rsfp || PL_parser->filtered)
@@ -8163,9 +8276,12 @@ yyl_fake_eof(pTHX_ U32 fake_eof, bool bof, char *s)
                           /* if we have already added "LINE: while (<>) {",
                              we must not do it again */
                     {
+                        TOKEN_DUMP(TD_COMMENT, s, PL_bufend);
                         SvPVCLEAR(PL_linestr);
                         PL_bufptr = PL_oldoldbufptr = PL_oldbufptr = s = PL_linestart = SvPVX(PL_linestr);
                         PL_bufend = SvPVX(PL_linestr) + SvCUR(PL_linestr);
+                        if (TOKEN_DUMP_ON)
+                            token_dump_generated();
                         PL_last_lop = PL_last_uni = NULL;
                         PL_preambled = FALSE;
                         if (PERLDB_LINE_OR_SAVESRC)
@@ -8191,6 +8307,7 @@ static int
 yyl_fatcomma(pTHX_ char *s, STRLEN len)
 {
     CLINE;
+    TOKEN_DUMP_HINT(TD_QUOTED_WORD);
     pl_yylval.opval
         = newSVOP(OP_CONST, 0,
                        S_newSV_maybe_utf8(aTHX_ PL_tokenbuf, len));
@@ -8218,6 +8335,7 @@ yyl_safe_bareword(pTHX_ char *s, const char lastchar)
 static int
 yyl_constant_op(pTHX_ char *s, SV *sv, CV *cv, OP *rv2cv_op, PADOFFSET off)
 {
+    TOKEN_DUMP_HINT(TD_FUNCTION);
     if (sv) {
         op_free(rv2cv_op);
         SvREFCNT_dec(((SVOP*)pl_yylval.opval)->op_sv);
@@ -8287,6 +8405,32 @@ yyl_strictwarn_bareword(pTHX_ const char lastchar)
             GCC_DIAG_IGNORE_STMT(-Wformat-nonliteral);
             warner(packWARN(WARN_RESERVED), PL_warn_reserved, PL_tokenbuf);
             GCC_DIAG_RESTORE_STMT;
+        }
+    }
+}
+
+/* Tells the token dump what a bareword is, where that is known. s is after the
+ * word and the space that follows it. indirect says that the word is where a
+ * list operator or a named unary one expects a file handle. */
+static void
+yyl_dump_bareword(pTHX_ const char *s, SV *name, bool indirect)
+{
+    if (s[0] == '-' && s[1] == '>') {
+        /* A file handle takes precedence over a class of that name. */
+        GV * const gv = gv_fetchsv(name, GV_NOADD_NOINIT, SVt_PVIO);
+        TOKEN_DUMP_HINT(gv && isGV(gv) && GvIO(gv)
+                        ? TD_FILEHANDLE : TD_PACKAGE);
+    }
+    else if (indirect) {
+        switch (PL_last_lop_op) {
+        case OP_SORT:
+            TOKEN_DUMP_HINT(TD_FUNCTION);
+            break;
+        case OP_EXEC:
+        case OP_SYSTEM:
+            break;
+        default:
+            TOKEN_DUMP_HINT(TD_FILEHANDLE);
         }
     }
 }
@@ -8375,8 +8519,10 @@ yyl_just_a_word(pTHX_ char *s, STRLEN len, I32 orig_keyword, struct code c)
     pl_yylval.opval->op_private = OPpCONST_BARE;
 
     /* And if "Foo::", then that's what it certainly is. */
-    if (safebw)
+    if (safebw) {
+        TOKEN_DUMP_HINT(TD_PACKAGE);
         return yyl_safe_bareword(aTHX_ s, lastchar);
+    }
 
     if (!c.off) {
         OP *const_op = newSVOP(OP_CONST, 0, SvREFCNT_inc_NN(c.sv));
@@ -8439,6 +8585,8 @@ yyl_just_a_word(pTHX_ char *s, STRLEN len, I32 orig_keyword, struct code c)
             PL_expect = (PL_last_lop == PL_oldoldbufptr) ? XTERM : XOPERATOR;
             yyl_strictwarn_bareword(aTHX_ lastchar);
             op_free(c.rv2cv_op);
+            if (TOKEN_DUMP_ON)
+                yyl_dump_bareword(aTHX_ s, c.sv, TRUE);
             return yyl_safe_bareword(aTHX_ s, lastchar);
         }
     }
@@ -8461,18 +8609,23 @@ yyl_just_a_word(pTHX_ char *s, STRLEN len, I32 orig_keyword, struct code c)
                   SvUTF8_on(c.sv);
             SvREADONLY_on(c.sv);
         }
+        TOKEN_DUMP_HINT(TD_QUOTED_WORD);
         TERM(BAREWORD);
     }
 
     /* If followed by a paren, it's certainly a subroutine. */
     if (*s == '(') {
         CLINE;
+        TOKEN_DUMP_HINT(TD_FUNCTION);
         if (c.cv) {
             char *d = s + 1;
             while (SPACE_OR_TAB(*d))
                 d++;
-            if (*d == ')' && (c.sv = cv_const_sv_or_av(c.cv)))
+            if (*d == ')' && (c.sv = cv_const_sv_or_av(c.cv))) {
+                TOKEN_DUMP(TD_PUNCTUATION, s, s + 1);
+                TOKEN_DUMP(TD_PUNCTUATION, d, d + 1);
                 return yyl_constant_op(aTHX_ d + 1, c.sv, c.cv, c.rv2cv_op, c.off);
+            }
         }
         NEXTVAL_NEXTTOKE.opval =
             c.off ? c.rv2cv_op : pl_yylval.opval;
@@ -8539,12 +8692,41 @@ yyl_just_a_word(pTHX_ char *s, STRLEN len, I32 orig_keyword, struct code c)
 
     op_free(c.rv2cv_op);
 
+    if (TOKEN_DUMP_ON)
+        yyl_dump_bareword(aTHX_ s, c.sv, FALSE);
     return yyl_safe_bareword(aTHX_ s, lastchar);
+}
+
+/* Tells the token dump that the word from PL_bufptr to s starts a quote, if it
+ * is one that does. */
+static void
+yyl_dump_quote_word(pTHX_ const char *s, I32 key)
+{
+    token_dump_kind kind;
+
+    switch (key) {
+    case KEY_q:
+    case KEY_qq:  kind = TD_STRING;           break;
+    case KEY_qw:  kind = TD_WORD_LIST;        break;
+    case KEY_qx:  kind = TD_COMMAND;          break;
+    case KEY_m:   kind = TD_MATCH;            break;
+    case KEY_qr:  kind = TD_REGEX;            break;
+    case KEY_s:   kind = TD_SUBSTITUTION;     break;
+    case KEY_tr:
+    case KEY_y:   kind = TD_TRANSLITERATION;  break;
+    default:      return;
+    }
+
+    TOKEN_DUMP_QUOTE(kind, PL_bufptr);
+    TOKEN_DUMP(TD_QUOTE_OPERATOR, PL_bufptr, s);
 }
 
 static int
 yyl_word_or_keyword(pTHX_ char *s, STRLEN len, I32 key, I32 orig_keyword, struct code c)
 {
+    if (TOKEN_DUMP_ON)
+        yyl_dump_quote_word(aTHX_ s, key);
+
     switch (key) {
     default:			/* not a keyword */
         return yyl_just_a_word(aTHX_ s, len, orig_keyword, c);
@@ -8566,6 +8748,7 @@ yyl_word_or_keyword(pTHX_ char *s, STRLEN len, I32 key, I32 orig_keyword, struct
 
     case KEY___DATA__:
     case KEY___END__:
+        TOKEN_DUMP(TD_END_MARKER, PL_bufptr, s);
         if (PL_rsfp && (!PL_in_eval || PL_tokenbuf[2] == 'D'))
             yyl_data_handle(aTHX);
         return yyl_fake_eof(aTHX_ LEX_FAKE_EOF, FALSE, s);
@@ -9327,7 +9510,12 @@ yyl_word_or_keyword(pTHX_ char *s, STRLEN len, I32 key, I32 orig_keyword, struct
         checkcomma(s,PL_tokenbuf,"subroutine name");
         s = skipspace(s);
         PL_expect = XTERM;
-        s = force_word(s, BAREWORD, CHECK_KEYWORD | ALLOW_PACKAGE);
+        {
+            const STRLEN name_start = TOKEN_DUMP_POS(s);
+            s = force_word(s, BAREWORD, CHECK_KEYWORD | ALLOW_PACKAGE);
+            /* This replaces what force_word() says for ALLOW_PACKAGE. */
+            TOKEN_DUMP_FROM(TD_FUNCTION, name_start, s);
+        }
         LOP(OP_SORT,XREF);
 
     case KEY_split:
@@ -9628,9 +9816,12 @@ yyl_keylookup(pTHX_ char *s, GV *gv)
         OP *o;
         int result;
         char *saved_bufptr = PL_bufptr;
+        const STRLEN word_start = TOKEN_DUMP_POS(PL_bufptr);
         PL_bufptr = s;
         result = PL_keyword_plugin(aTHX_ PL_tokenbuf, len, &o);
         s = PL_bufptr;
+        if (result != KEYWORD_PLUGIN_DECLINE && TOKEN_DUMP_ON)
+            token_dump_claim(TD_KEYWORD, word_start, word_start + len);
         if (result == KEYWORD_PLUGIN_DECLINE) {
             /* not a plugged-in keyword */
             PL_bufptr = saved_bufptr;
@@ -9681,6 +9872,7 @@ yyl_keylookup(pTHX_ char *s, GV *gv)
             newSVOP(OP_CONST, 0,
                 newSVpvn_flags(PL_tokenbuf, len, UTF ? SVf_UTF8 : 0));
         CLINE;
+        TOKEN_DUMP(TD_PUNCTUATION, d, s);
         TOKEN(LABEL);
     }
 
@@ -9792,6 +9984,7 @@ yyl_try(pTHX_ char *s)
     case 4:
     case 26:
         /* emulate EOF on ^D or ^Z */
+        TOKEN_DUMP(TD_END_MARKER, s, s + 1);
         if ((tok = yyl_fake_eof(aTHX_ LEX_FAKE_EOF, FALSE, s)) != YYL_RETRY)
             return tok;
     retry_bufptr:
@@ -9894,6 +10087,8 @@ yyl_try(pTHX_ char *s)
             PL_oldoldbufptr = PL_oldbufptr = s = PL_linestart = SvPVX(PL_linestr);
             PL_bufend = SvPVX(PL_linestr) + SvCUR(PL_linestr);
             PL_last_lop = PL_last_uni = NULL;
+            if (TOKEN_DUMP_ON)
+                token_dump_generated();
             if (PERLDB_LINE_OR_SAVESRC && PL_curstash != PL_debstash)
                 update_debugger_info(PL_linestr, NULL, 0);
             goto retry;
@@ -10023,6 +10218,7 @@ yyl_try(pTHX_ char *s)
                 && isALPHA(tmp)
                 && (s == PL_linestart+1 || s[-2] == '\n') )
             {
+                const char * const pod = s - 1;
                 if (   (PL_in_eval && !PL_rsfp && !PL_parser->filtered)
                     || PL_lex_state != LEX_NORMAL)
                 {
@@ -10039,12 +10235,16 @@ yyl_try(pTHX_ char *s)
                                 else
                                     s = d;
                                 incline(s, PL_bufend);
+                                TOKEN_DUMP(TD_POD, pod, s);
                                 goto retry;
                             }
                         }
                     }
+                    TOKEN_DUMP(TD_POD, pod, s);
                     goto retry;
                 }
+                if (TOKEN_DUMP_ON)
+                    token_dump_start_pod(pod);
                 s = PL_bufend;
                 PL_parser->in_pod = 1;
                 goto retry;
@@ -10203,6 +10403,9 @@ yyl_try(pTHX_ char *s)
                                                     UTF ? SVf_UTF8 : 0, SVt_PVCV);
                 if (!gv) {
                     s = scan_num(s, &pl_yylval);
+                    /* C<< v65 => 1 >> has the string "v65" */
+                    if (TOKEN_DUMP_ON && !SvVOK(cSVOPx_sv(pl_yylval.opval)))
+                        TOKEN_DUMP_HINT(TD_QUOTED_WORD);
                     TERM(THING);
                 }
             }
@@ -10548,9 +10751,16 @@ Perl_yylex(pTHX)
     PL_oldoldbufptr = PL_oldbufptr;
     PL_oldbufptr = s;
 
+    yy_token_dump_event dump_event;
+    if (TOKEN_DUMP_ON)
+        token_dump_begin(&dump_event);
+
     if (PL_in_my == KEY_sigvar) {
         PL_parser->saw_infix_sigil = 0;
-        return yyl_sigvar(aTHX_ s);
+        int ret = yyl_sigvar(aTHX_ s);
+        if (TOKEN_DUMP_ON)
+            token_dump_end(&dump_event, ret, &pl_yylval);
+        return ret;
     }
 
     /* yyl_try() and its callees might consult PL_parser->saw_infix_sigil.
@@ -10560,6 +10770,8 @@ Perl_yylex(pTHX)
     */
     bool expected_operator = (PL_expect == XOPERATOR);
     int ret = yyl_try(aTHX_ s);
+    if (TOKEN_DUMP_ON)
+        token_dump_end(&dump_event, ret, &pl_yylval);
     switch (pl_yylval.ival) {
       case OP_BIT_AND:
       case OP_MODULO:
@@ -11720,9 +11932,11 @@ S_scan_pat(pTHX_ char *start, I32 type)
         pm->op_pmflags |= PMf_IS_QR;
     }
 
+    const char * const modifiers = s;
     while (*s && S_pmflag(aTHX_ valid_flags, &(pm->op_pmflags),
                                 &s, &charset, &x_mod_count))
     {};
+    TOKEN_DUMP(TD_MODIFIERS, modifiers, s);
     /* issue a warning if /c is specified,but /g is not */
     if ((pm->op_pmflags & PMf_CONTINUE) && !(pm->op_pmflags & PMf_GLOBAL))
     {
@@ -11776,7 +11990,7 @@ S_scan_subst(pTHX_ char *start)
 
     pm = (PMOP*)newPMOP(OP_SUBST, 0);
 
-
+    const char * const modifiers = s;
     while (*s) {
         if (*s == EXEC_PAT_MOD) {
             s++;
@@ -11788,6 +12002,8 @@ S_scan_subst(pTHX_ char *start)
             break;
         }
     }
+
+    TOKEN_DUMP(TD_MODIFIERS, modifiers, s);
 
     if ((pm->op_pmflags & PMf_CONTINUE)) {
         ck_warner(packWARN(WARN_REGEXP), "Use of /c modifier is meaningless in s///" );
@@ -11861,6 +12077,7 @@ S_scan_trans(pTHX_ char *start)
         croak("Transliteration replacement not terminated");
     }
 
+    const char * const modifiers = s;
     complement = del = squash = 0;
     while (1) {
         switch (*s) {
@@ -11882,6 +12099,7 @@ S_scan_trans(pTHX_ char *start)
         s++;
     }
   no_more:
+    TOKEN_DUMP(TD_MODIFIERS, modifiers, s);
 
     o = newPVOP(nondestruct ? OP_TRANSR : OP_TRANS, 0, (char*)NULL);
     o->op_private &= ~OPpTRANS_ALL;
@@ -11993,6 +12211,8 @@ S_scan_heredoc(pTHX_ char *s)
     d = (char *) memchr(s, '\r', PL_bufend - s);
     if (d) {
         char * const olds = s;
+        if (TOKEN_DUMP_ON)
+            token_dump_newlines(d - SvPVX_const(PL_linestr));
         s = d;
         while (s < PL_bufend) {
             if (*s == '\r') {
@@ -12156,6 +12376,12 @@ S_scan_heredoc(pTHX_ char *s)
             cx->blk_u16 |= 0x40; /* indicate cur_text is ref counted */
         }
 
+        if (TOKEN_DUMP_ON) {
+            const char * const buf = SvPVX_const(linestr);
+            token_dump_heredoc_in(linestr, d + 1 - buf, s - buf, len - 2);
+            token_dump_cut(linestr, d - buf, s - d);
+        }
+
         /* Copy everything from s onwards back to d. */
         Move(s,d,bufend-s + 1,char);
         SvCUR_set(linestr, SvCUR(linestr) - (s-d));
@@ -12179,6 +12405,7 @@ S_scan_heredoc(pTHX_ char *s)
         d = s;			 /* and this */
         oldbufptr_save = PL_oldbufptr;
         oldoldbufptr_save = PL_oldoldbufptr;
+        const STRLEN heredoc_start = token_dump_source_len();
         PL_linestr = newSVpvs("");
         PL_bufend = SvPVX(PL_linestr);
 
@@ -12283,6 +12510,8 @@ S_scan_heredoc(pTHX_ char *s)
                 }
             }
         } /* while (1) */
+        if (TOKEN_DUMP_ON)
+            token_dump_heredoc(heredoc_start, len - 1);
     }
 
     PL_multi_end = origline + PL_parser->herelines;
@@ -12426,6 +12655,7 @@ S_scan_inputsymbol(pTHX_ char *start)
     */
 
     if (d - PL_tokenbuf != len) {
+        TOKEN_DUMP_QUOTE(TD_GLOB, start);
         pl_yylval.ival = OP_GLOB;
         s = scan_str(start,FALSE,FALSE,FALSE,NULL);
         if (!s)
@@ -12437,6 +12667,8 @@ S_scan_inputsymbol(pTHX_ char *start)
         GV *gv_readline;
         /* we're in a filehandle read situation */
         d = PL_tokenbuf;
+        if (len)
+            TOKEN_DUMP(*d == '$' ? TD_VARIABLE : TD_FILEHANDLE, start + 1, s - 1);
 
         /* turn <> into <ARGV> */
         if (!len)
@@ -12730,6 +12962,7 @@ Perl_scan_str(pTHX_ char *start, int keep_bracketed_quoted, int keep_delims, int
     if (keep_delims)
         sv_catpvn(sv, s, delim_byte_len);
     s += delim_byte_len;
+    const STRLEN content_start = TOKEN_DUMP_POS(s);
     for (;;) {
         /* extend sv if need be */
 
@@ -12854,6 +13087,9 @@ Perl_scan_str(pTHX_ char *start, int keep_bracketed_quoted, int keep_delims, int
     } /* End of infinite loop */
 
     /* at this point, we have successfully read the delimited string */
+
+    if (TOKEN_DUMP_ON)
+        token_dump_part(content_start, s);
 
     if (keep_delims)
             sv_catpvn(sv, s, delim_byte_len);
@@ -13647,6 +13883,7 @@ S_scan_formline(pTHX_ char *s)
                     needargs = TRUE;
             }
             if (eol > s) {
+                TOKEN_DUMP(TD_FORMAT_LINE, s, eol);
                 sv_catpvn(stuff, s, eol-s);
                 if (eol-s > 1 && eol[-2] == '\r' && eol[-1] == '\n') {
                     char *end = SvPVX(stuff) + SvCUR(stuff);
@@ -13658,6 +13895,8 @@ S_scan_formline(pTHX_ char *s)
             else
               break;
         }
+        else
+            TOKEN_DUMP(TD_COMMENT, s, eol);
         s = (char*)eol;
         if ((PL_rsfp || PL_parser->filtered)
          && PL_parser->form_lex_state == LEX_NORMAL) {
@@ -14294,6 +14533,8 @@ S_add_utf16_textfilter(pTHX_ U8 *const s, bool reversed)
         SvUTF8_on(PL_linestr);
     }
     PL_bufend = SvEND(PL_linestr);
+    if (TOKEN_DUMP_ON)
+        token_dump_filter(TRUE);
     return (U8*)SvPVX(PL_linestr);
 }
 #endif
@@ -14846,6 +15087,8 @@ Perl_parse_label(pTHX_ U32 flags)
             PL_oldoldbufptr = PL_oldbufptr;
             PL_oldbufptr = s;
             PL_bufptr = t+1;
+            TOKEN_DUMP(TD_LABEL, s, s + wlen);
+            TOKEN_DUMP(TD_PUNCTUATION, t, t + 1);
             return newSVpvn_flags(s, wlen, UTF ? SVf_UTF8 : 0);
         } else {
             PL_bufptr = s;

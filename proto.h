@@ -10124,6 +10124,214 @@ Perl_to_utf8_upper_flags_(pTHX_ const U8 *p, const U8 *e, U8 *ustrp, STRLEN *len
                  assert(p < e); PERL_UNUSED_CONTEXT_FOR_ARGS_ASSERT;     \
     } STMT_END
 
+PERL_CALLCONV void
+Perl_token_dump_begin(pTHX_ yy_token_dump_event *event)
+        Perl_attribute_nonnull_aTHX
+        Perl_attribute_nonnull(pTHX_1)
+        __attribute__visibility__("hidden");
+#define PERL_ARGS_ASSERT_TOKEN_DUMP_BEGIN       \
+    STMT_START { Perl_assert_aTHX; assert(event);      \
+                 PERL_UNUSED_CONTEXT_FOR_ARGS_ASSERT;  \
+    } STMT_END
+
+PERL_CALLCONV STRLEN
+Perl_token_dump_boundary(pTHX_ const char *p)
+        Perl_attribute_nonnull_aTHX
+        Perl_attribute_nonnull(pTHX_1)
+        __attribute__visibility__("hidden");
+#define PERL_ARGS_ASSERT_TOKEN_DUMP_BOUNDARY    \
+    STMT_START { Perl_assert_aTHX; assert(p);          \
+                 PERL_UNUSED_CONTEXT_FOR_ARGS_ASSERT;  \
+    } STMT_END
+
+PERL_CALLCONV void
+Perl_token_dump_chunk(pTHX_ STRLEN index, bool from_file)
+        Perl_attribute_nonnull_aTHX
+        __attribute__visibility__("hidden");
+#define PERL_ARGS_ASSERT_TOKEN_DUMP_CHUNK       \
+    STMT_START { Perl_assert_aTHX; PERL_UNUSED_CONTEXT_FOR_ARGS_ASSERT;  \
+    } STMT_END
+
+PERL_CALLCONV void
+Perl_token_dump_claim(pTHX_ U8 kind, STRLEN start, STRLEN end)
+        Perl_attribute_nonnull_aTHX
+        __attribute__visibility__("hidden");
+#define PERL_ARGS_ASSERT_TOKEN_DUMP_CLAIM       \
+    STMT_START { Perl_assert_aTHX; PERL_UNUSED_CONTEXT_FOR_ARGS_ASSERT;  \
+    } STMT_END
+
+PERL_CALLCONV void
+Perl_token_dump_cut(pTHX_ const SV *linestr, STRLEN index, STRLEN len)
+        Perl_attribute_nonnull_aTHX
+        Perl_attribute_nonnull(pTHX_1)
+        __attribute__visibility__("hidden");
+#define PERL_ARGS_ASSERT_TOKEN_DUMP_CUT         \
+    STMT_START { Perl_assert_aTHX; assert(linestr);    \
+                 PERL_UNUSED_CONTEXT_FOR_ARGS_ASSERT;  \
+    } STMT_END
+
+PERL_CALLCONV void
+Perl_token_dump_end(pTHX_ const yy_token_dump_event *event, int token, const YYSTYPE *value)
+        Perl_attribute_nonnull_aTHX
+        Perl_attribute_nonnull(pTHX_1)
+        Perl_attribute_nonnull(pTHX_3)
+        __attribute__visibility__("hidden");
+#define PERL_ARGS_ASSERT_TOKEN_DUMP_END         \
+    STMT_START { Perl_assert_aTHX; assert(event); assert(value);  \
+                 PERL_UNUSED_CONTEXT_FOR_ARGS_ASSERT;             \
+    } STMT_END
+
+PERL_CALLCONV void
+Perl_token_dump_end_pod(pTHX)
+        Perl_attribute_nonnull_aTHX
+        __attribute__visibility__("hidden");
+#define PERL_ARGS_ASSERT_TOKEN_DUMP_END_POD     \
+    STMT_START { Perl_assert_aTHX; PERL_UNUSED_CONTEXT_FOR_ARGS_ASSERT;  \
+    } STMT_END
+
+PERL_CALLCONV void
+Perl_token_dump_filter(pTHX_ bool decoded)
+        Perl_attribute_nonnull_aTHX
+        __attribute__visibility__("hidden");
+#define PERL_ARGS_ASSERT_TOKEN_DUMP_FILTER      \
+    STMT_START { Perl_assert_aTHX; PERL_UNUSED_CONTEXT_FOR_ARGS_ASSERT;  \
+    } STMT_END
+
+PERL_CALLCONV void
+Perl_token_dump_finish(pTHX_ yy_token_dump *dump, U8 error_count)
+        Perl_attribute_nonnull_aTHX
+        Perl_attribute_nonnull(pTHX_1)
+        __attribute__visibility__("hidden");
+#define PERL_ARGS_ASSERT_TOKEN_DUMP_FINISH      \
+    STMT_START { Perl_assert_aTHX; assert(dump);       \
+                 PERL_UNUSED_CONTEXT_FOR_ARGS_ASSERT;  \
+    } STMT_END
+
+PERL_CALLCONV void
+Perl_token_dump_generated(pTHX)
+        Perl_attribute_nonnull_aTHX
+        __attribute__visibility__("hidden");
+#define PERL_ARGS_ASSERT_TOKEN_DUMP_GENERATED   \
+    STMT_START { Perl_assert_aTHX; PERL_UNUSED_CONTEXT_FOR_ARGS_ASSERT;  \
+    } STMT_END
+
+PERL_CALLCONV void
+Perl_token_dump_heredoc(pTHX_ STRLEN start, STRLEN delim_len)
+        Perl_attribute_nonnull_aTHX
+        __attribute__visibility__("hidden");
+#define PERL_ARGS_ASSERT_TOKEN_DUMP_HEREDOC     \
+    STMT_START { Perl_assert_aTHX; PERL_UNUSED_CONTEXT_FOR_ARGS_ASSERT;  \
+    } STMT_END
+
+PERL_CALLCONV void
+Perl_token_dump_heredoc_in(pTHX_ const SV *linestr, STRLEN index, STRLEN end_index, STRLEN delim_len)
+        Perl_attribute_nonnull_aTHX
+        Perl_attribute_nonnull(pTHX_1)
+        __attribute__visibility__("hidden");
+#define PERL_ARGS_ASSERT_TOKEN_DUMP_HEREDOC_IN  \
+    STMT_START { Perl_assert_aTHX; assert(linestr);    \
+                 PERL_UNUSED_CONTEXT_FOR_ARGS_ASSERT;  \
+    } STMT_END
+
+PERL_CALLCONV void
+Perl_token_dump_insert(pTHX_ STRLEN index, STRLEN len)
+        Perl_attribute_nonnull_aTHX
+        __attribute__visibility__("hidden");
+#define PERL_ARGS_ASSERT_TOKEN_DUMP_INSERT      \
+    STMT_START { Perl_assert_aTHX; PERL_UNUSED_CONTEXT_FOR_ARGS_ASSERT;  \
+    } STMT_END
+
+PERL_CALLCONV void
+Perl_token_dump_newlines(pTHX_ STRLEN index)
+        Perl_attribute_nonnull_aTHX
+        __attribute__visibility__("hidden");
+#define PERL_ARGS_ASSERT_TOKEN_DUMP_NEWLINES    \
+    STMT_START { Perl_assert_aTHX; PERL_UNUSED_CONTEXT_FOR_ARGS_ASSERT;  \
+    } STMT_END
+
+PERL_CALLCONV void
+Perl_token_dump_open(pTHX)
+        Perl_attribute_nonnull_aTHX
+        __attribute__visibility__("hidden");
+#define PERL_ARGS_ASSERT_TOKEN_DUMP_OPEN        \
+    STMT_START { Perl_assert_aTHX; PERL_UNUSED_CONTEXT_FOR_ARGS_ASSERT;  \
+    } STMT_END
+
+PERL_CALLCONV void
+Perl_token_dump_part(pTHX_ STRLEN start, const char *p)
+        Perl_attribute_nonnull_aTHX
+        Perl_attribute_nonnull(pTHX_2)
+        __attribute__visibility__("hidden");
+#define PERL_ARGS_ASSERT_TOKEN_DUMP_PART        \
+    STMT_START { Perl_assert_aTHX; assert(p);          \
+                 PERL_UNUSED_CONTEXT_FOR_ARGS_ASSERT;  \
+    } STMT_END
+
+PERL_CALLCONV STRLEN
+Perl_token_dump_pos(pTHX_ const char *p)
+        Perl_attribute_nonnull_aTHX
+        Perl_attribute_nonnull(pTHX_1)
+        __attribute__visibility__("hidden");
+#define PERL_ARGS_ASSERT_TOKEN_DUMP_POS         \
+    STMT_START { Perl_assert_aTHX; assert(p);          \
+                 PERL_UNUSED_CONTEXT_FOR_ARGS_ASSERT;  \
+    } STMT_END
+
+PERL_CALLCONV void
+Perl_token_dump_push(pTHX)
+        Perl_attribute_nonnull_aTHX
+        __attribute__visibility__("hidden");
+#define PERL_ARGS_ASSERT_TOKEN_DUMP_PUSH        \
+    STMT_START { Perl_assert_aTHX; PERL_UNUSED_CONTEXT_FOR_ARGS_ASSERT;  \
+    } STMT_END
+
+PERL_CALLCONV void
+Perl_token_dump_replacement(pTHX_ const SV *pattern, SV *replacement, bool evaled)
+        Perl_attribute_nonnull_aTHX
+        Perl_attribute_nonnull(pTHX_1)
+        Perl_attribute_nonnull(pTHX_2)
+        __attribute__visibility__("hidden");
+#define PERL_ARGS_ASSERT_TOKEN_DUMP_REPLACEMENT \
+    STMT_START { Perl_assert_aTHX; assert(pattern); assert(replacement);  \
+                 PERL_UNUSED_CONTEXT_FOR_ARGS_ASSERT;                     \
+    } STMT_END
+
+PERL_CALLCONV void
+Perl_token_dump_skip_lines(pTHX_ line_t lines)
+        Perl_attribute_nonnull_aTHX
+        __attribute__visibility__("hidden");
+#define PERL_ARGS_ASSERT_TOKEN_DUMP_SKIP_LINES  \
+    STMT_START { Perl_assert_aTHX; PERL_UNUSED_CONTEXT_FOR_ARGS_ASSERT;  \
+    } STMT_END
+
+PERL_CALLCONV STRLEN
+Perl_token_dump_source_len(pTHX)
+        Perl_attribute_nonnull_aTHX
+        __attribute__visibility__("hidden");
+#define PERL_ARGS_ASSERT_TOKEN_DUMP_SOURCE_LEN  \
+    STMT_START { Perl_assert_aTHX; PERL_UNUSED_CONTEXT_FOR_ARGS_ASSERT;  \
+    } STMT_END
+
+PERL_CALLCONV void
+Perl_token_dump_start(pTHX_ yy_parser *parser)
+        Perl_attribute_nonnull_aTHX
+        Perl_attribute_nonnull(pTHX_1)
+        __attribute__visibility__("hidden");
+#define PERL_ARGS_ASSERT_TOKEN_DUMP_START       \
+    STMT_START { Perl_assert_aTHX; assert(parser);     \
+                 PERL_UNUSED_CONTEXT_FOR_ARGS_ASSERT;  \
+    } STMT_END
+
+PERL_CALLCONV void
+Perl_token_dump_start_pod(pTHX_ const char *p)
+        Perl_attribute_nonnull_aTHX
+        Perl_attribute_nonnull(pTHX_1)
+        __attribute__visibility__("hidden");
+#define PERL_ARGS_ASSERT_TOKEN_DUMP_START_POD   \
+    STMT_START { Perl_assert_aTHX; assert(p);          \
+                 PERL_UNUSED_CONTEXT_FOR_ARGS_ASSERT;  \
+    } STMT_END
+
 PERL_CALLCONV bool
 Perl_try_amagic_bin(pTHX_ int method, int flags)
         Perl_attribute_nonnull_aTHX;
@@ -14195,7 +14403,7 @@ S_traverse_op_tree(pTHX_ OP *top, OP *o)
 
 #endif /* defined(PERL_IN_PEEP_C) */
 #if defined(PERL_IN_PERL_C)
-static void
+static line_t
 S_find_beginning(pTHX_ SV *linestr_sv, PerlIO *rsfp)
         Perl_attribute_nonnull_aTHX
         Perl_attribute_nonnull(pTHX_1)

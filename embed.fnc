@@ -4072,6 +4072,60 @@ Fp	|OP *	|tied_method	|NN SV *methname			\
 				|U32 argc				\
 				|...
 Xp	|SSize_t|tmps_grow_p	|SSize_t ix
+: The functions for PERL_DUMP_TOKENS in tokdump.c, used in toke.c and perl.c
+p	|void	|token_dump_begin					\
+				|NN yy_token_dump_event *event
+p	|STRLEN |token_dump_boundary					\
+				|NN const char *p
+p	|void	|token_dump_chunk					\
+				|STRLEN index				\
+				|bool from_file
+p	|void	|token_dump_claim					\
+				|U8 kind				\
+				|STRLEN start				\
+				|STRLEN end
+p	|void	|token_dump_cut |NN const SV *linestr			\
+				|STRLEN index				\
+				|STRLEN len
+p	|void	|token_dump_end |NN const yy_token_dump_event *event	\
+				|int token				\
+				|NN const YYSTYPE *value
+p	|void	|token_dump_end_pod
+p	|void	|token_dump_filter					\
+				|bool decoded
+p	|void	|token_dump_finish					\
+				|NN yy_token_dump *dump 		\
+				|U8 error_count
+p	|void	|token_dump_generated
+p	|void	|token_dump_heredoc					\
+				|STRLEN start				\
+				|STRLEN delim_len
+p	|void	|token_dump_heredoc_in					\
+				|NN const SV *linestr			\
+				|STRLEN index				\
+				|STRLEN end_index			\
+				|STRLEN delim_len
+p	|void	|token_dump_insert					\
+				|STRLEN index				\
+				|STRLEN len
+p	|void	|token_dump_newlines					\
+				|STRLEN index
+p	|void	|token_dump_open
+p	|void	|token_dump_part|STRLEN start				\
+				|NN const char *p
+p	|STRLEN |token_dump_pos |NN const char *p
+p	|void	|token_dump_push
+p	|void	|token_dump_replacement 				\
+				|NN const SV *pattern			\
+				|NN SV *replacement			\
+				|bool evaled
+p	|void	|token_dump_skip_lines					\
+				|line_t lines
+p	|STRLEN |token_dump_source_len
+p	|void	|token_dump_start					\
+				|NN yy_parser *parser
+p	|void	|token_dump_start_pod					\
+				|NN const char *p
 Xiop	|Stack_off_t|TOPMARK
 Cmp	|UV	|to_uni_fold	|UV c					\
 				|NN U8 *p				\
@@ -5518,7 +5572,7 @@ Sd	|OP *	|traverse_op_tree					\
 				|NN OP *o
 #endif
 #if defined(PERL_IN_PERL_C)
-S	|void	|find_beginning |NN SV *linestr_sv			\
+S	|line_t |find_beginning |NN SV *linestr_sv			\
 				|NN PerlIO *rsfp
 S	|void	|forbid_setid	|const char flag			\
 				|const bool suidscript
