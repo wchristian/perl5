@@ -21,11 +21,12 @@ XXX Any important notices here
 
 =head1 Core Enhancements
 
-XXX New core language features go here. Summarize user-visible core language
-enhancements. Particularly prominent performance optimisations could go
-here, but most should go in the L</Performance Enhancements> section.
+=head2 C<PERL_DUMP_TOKENS> dumps the tokens of source files
 
-[ List each enhancement as a =head2 entry ]
+When the environment variable C<PERL_DUMP_TOKENS> is set to the name of a file,
+perl appends to it the position and the kind of every token in the source files
+it compiles, so that syntax highlighters and similar tools don't have to parse
+Perl code themselves. This is experimental. See L<perltokens>.
 
 =head1 Security
 
@@ -148,11 +149,9 @@ file and be sure to link to the appropriate page, e.g. L<perlfunc>.
 
 =head2 New Documentation
 
-XXX Changes which create B<new> files in F<pod/> go here.
+=head3 L<perltokens>
 
-=head3 L<XXX>
-
-XXX Description of the purpose of the new file here
+This describes the output of C<PERL_DUMP_TOKENS>.
 
 =head2 Changes to Existing Documentation
 
@@ -206,7 +205,10 @@ XXX L<message|perldiag/"message">
 
 =item *
 
-XXX L<message|perldiag/"message">
+L<Can't open PERL_DUMP_TOKENS file "%s": %s|perldiag/"Can't open PERL_DUMP_TOKENS file "%s": %s">
+
+(S) The environment variable C<PERL_DUMP_TOKENS> names a file that perl can't
+write to, so perl runs without writing the tokens.
 
 =back
 
